@@ -1,3 +1,8 @@
+---
+title: Conocer
+sdk: static
+app_file: index.html
+---
 # Conocer
 
 An inclusive, warm-editorial social discovery web app built with **React**, **Vite**, **Tailwind CSS v4**, and **Framer Motion**.
