@@ -102,6 +102,7 @@ export default function App() {
     saved?.userLocation || { ...DEFAULT_CENTER, source: 'default' },
   )
   const [locating, setLocating] = useState(false)
+  const [remoteProfiles, setRemoteProfiles] = useState([])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [exitDirection, setExitDirection] = useState(null)
   const [typingId, setTypingId] = useState(null)
@@ -142,15 +143,89 @@ export default function App() {
     }, 2400)
   }, [])
 
+  const normalizeRemoteProfile = useCallback((row) => {
+    const meters = Math.max(0, Math.round(Number(row.distance_meters) || 0))
+    return {
+      id: row.id,
+      mode: row.mode || mode,
+      name: row.name || 'Member',
+      age: row.age || 25,
+      city: row.city || 'Nearby',
+      role: row.role || 'Conocer Member',
+      company: row.company || '',
+      bio: row.bio || '',
+      intent: row.intent || 'Dates & Chat',
+      gender: row.gender || 'Prefer not to say',
+      pronouns: row.pronouns || 'they/them',
+      orientation: row.orientation || 'Prefer not to say',
+      relationshipStyle: row.relationship_style || 'Prefer not to say',
+      rightNowStatus: row.right_now_status || '',
+      openingMove: row.opening_move || '',
+      interests: Array.isArray(row.interests) ? row.interests : [],
+      lookingFor: Array.isArray(row.looking_for) ? row.looking_for : [],
+      photos: Array.isArray(row.photos) && row.photos.length > 0 ? row.photos : [''],
+      verified: Boolean(row.verified),
+      online: Boolean(row.online),
+      isFresh: true,
+      lastActive: row.online ? 'Online now' : 'Recently active',
+      distanceMeters: meters,
+      distanceKm: Number((meters / 1000).toFixed(2)),
+      fallbackGradient: 'from-amber-400 via-orange-400 to-rose-400',
+    }
+  }, [mode])
+
+  // Fetch live nearby profiles from PostGIS when signed in with Supabase
+  useEffect(() => {
+    if (!dataService.isLive || !isAuthenticated || !account?.userId) return undefined
+    let active = true
+    dataService
+      .fetchNearbyProfilesGeo({
+        mode,
+        userLat: userLocation.lat,
+        userLng: userLocation.lng,
+        maxDistanceKm: filters.maxDistance,
+        minAge: filters.minAge,
+        maxAge: filters.maxAge,
+      })
+      .then((rows) => {
+        if (!active || !Array.isArray(rows)) return
+        setRemoteProfiles(rows.map(normalizeRemoteProfile))
+      })
+      .catch((err) => {
+        if (active) {
+          console.warn('Nearby geo fetch failed:', err?.message || err)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [
+    isAuthenticated,
+    account?.userId,
+    mode,
+    userLocation.lat,
+    userLocation.lng,
+    filters.maxDistance,
+    filters.minAge,
+    filters.maxAge,
+    normalizeRemoteProfile,
+  ])
+
   const handleEnableLocation = useCallback(async () => {
     setLocating(true)
     try {
       const coords = await requestUserLocation({ fuzzMeters: 200 })
       setUserLocation(coords)
       if (dataService.isLive && account?.userId) {
-        dataService.updateLocation(account.userId, coords.lat, coords.lng).catch(() => {})
+        try {
+          await dataService.updateLocation(account.userId, coords.lat, coords.lng)
+          showToast('Live GPS synced — nearby profiles updated')
+        } catch (syncErr) {
+          showToast(`GPS active locally (sync failed: ${syncErr?.message || 'check connection'})`)
+        }
+      } else {
+        showToast('Live GPS enabled — distances updated (fuzzed for privacy)')
       }
-      showToast('Live GPS enabled — distances updated (fuzzed for privacy)')
     } catch (err) {
       showToast(err.message || 'Could not access location.')
     } finally {
@@ -158,9 +233,15 @@ export default function App() {
     }
   }, [account?.userId, showToast])
 
+  const allProfiles = useMemo(() => {
+    const remoteIds = new Set(remoteProfiles.map((p) => p.id))
+    return [...remoteProfiles, ...PROFILES.filter((p) => !remoteIds.has(p.id))]
+  }, [remoteProfiles])
+
   const modeProfiles = useMemo(
     () =>
-      PROFILES.filter((p) => p.mode === mode && !blockedIds.includes(p.id))
+      allProfiles
+        .filter((p) => p.mode === mode && !blockedIds.includes(p.id))
         .map((p) => {
           if (
             typeof p.lat === 'number' &&
@@ -182,7 +263,7 @@ export default function App() {
           return p
         })
         .sort((a, b) => a.distanceMeters - b.distanceMeters),
-    [mode, blockedIds, userLocation],
+    [allProfiles, mode, blockedIds, userLocation],
   )
 
   const modeMatches = useMemo(
@@ -1209,7 +1290,7 @@ export default function App() {
                 <LikesView
                   admirers={admirers}
                   taps={modeTaps}
-                  profiles={PROFILES}
+                  profiles={allProfiles}
                   hideExactDistance={Boolean(user.hideExactDistance)}
                   modeConfig={modeConfig}
                   onLikeBack={handleLikeBack}
@@ -1231,7 +1312,7 @@ export default function App() {
               >
                 <ChatView
                   matches={modeMatches}
-                  profiles={PROFILES}
+                  profiles={allProfiles}
                   activeMatchId={activeMatchId}
                   typingId={typingId}
                   hideExactDistance={Boolean(user.hideExactDistance)}
