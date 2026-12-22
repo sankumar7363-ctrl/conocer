@@ -1,29 +1,22 @@
-name: Deploy Static Space
+name: Sync to Hugging Face Space
+
 on:
   push:
-    branches: ["main"]
+    branches: [main]
+  workflow_dispatch:
+
 jobs:
-  deploy:
+  sync-to-hub:
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          node-version: 20
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: npm run build
-      - name: Publish to Hugging Face
-<<<<<<< HEAD
-        uses: huggingface/spaces-actions@v2
-=======
-        uses: huggingface/spaces-actions@v2\
->>>>>>> 00e9a753b3cd686d64e5aa17d969815a5fc9fd20
-        with:
-          hf_token: ${{ secrets.HF_TOKEN }}
-          path: ./dist
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          git push --force https://sankumar2003:$HF_TOKEN@huggingface.co/spaces/sankumar2003/sankumar main
