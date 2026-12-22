@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  --color-linen: #FAF6F0;
+  --color-cream: #F3EDE2;
+  --color-ink: #1F1B18;
+  --color-muted: #6E655E;
+  --color-honey: #F4A922;
+  --color-honey-deep: #DC8E0A;
+  --color-terracotta: #E05A47;
+  --color-sage: #2F7D63;
+  --color-slate-accent: #435585;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--color-linen);
+    color: var(--color-ink);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Warm subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(31, 27, 24, 0.16);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(31, 27, 24, 0.28);
+}
+
+/* Soft warm editorial background sheen */
+.bg-grid-dark {
+  background-color: #FAF6F0;
+  background-image:
+    radial-gradient(circle at 12% 16%, rgba(244, 169, 34, 0.14), transparent 38%),
+    radial-gradient(circle at 88% 82%, rgba(224, 90, 71, 0.08), transparent 40%),
+    radial-gradient(circle at 80% 10%, rgba(47, 125, 99, 0.06), transparent 32%);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes pulse-online {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(47, 125, 99, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(47, 125, 99, 0); }
+}
+
+.animate-online {
+  animation: pulse-online 2.4s ease-in-out infinite;
+}
+
+/* Warm amber range sliders */
+input[type="range"] {
+  accent-color: #DC8E0A;
+}
