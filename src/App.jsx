@@ -174,35 +174,49 @@ export default function App() {
     }
   }, [mode])
 
-  // Fetch live nearby profiles from PostGIS when signed in with Supabase
+  const isLiveUser = Boolean(dataService.isLive && account?.userId && !account?.isGuestDemo)
+
+  // Fetch live profiles from Supabase (PostGIS when GPS enabled, mode query otherwise)
   useEffect(() => {
-    if (!dataService.isLive || !isAuthenticated || !account?.userId) return undefined
+    if (!isLiveUser || !isAuthenticated) return undefined
     let active = true
-    dataService
-      .fetchNearbyProfilesGeo({
-        mode,
-        userLat: userLocation.lat,
-        userLng: userLocation.lng,
-        maxDistanceKm: filters.maxDistance,
-        minAge: filters.minAge,
-        maxAge: filters.maxAge,
-      })
-      .then((rows) => {
-        if (!active || !Array.isArray(rows)) return
-        setRemoteProfiles(rows.map(normalizeRemoteProfile))
-      })
-      .catch((err) => {
-        if (active) {
-          console.warn('Nearby geo fetch failed:', err?.message || err)
+    const loadProfiles = async () => {
+      try {
+        let rows = null
+        if (userLocation?.source === 'gps') {
+          rows = await dataService.fetchNearbyProfilesGeo({
+            mode,
+            userLat: userLocation.lat,
+            userLng: userLocation.lng,
+            maxDistanceKm: filters.maxDistance,
+            minAge: filters.minAge,
+            maxAge: filters.maxAge,
+          })
+        } else {
+          rows = await dataService.fetchNearbyProfiles(mode)
         }
-      })
+        if (!active || !Array.isArray(rows)) return
+        setRemoteProfiles(
+          rows
+            .filter((row) => row.id !== account.userId)
+            .map(normalizeRemoteProfile),
+        )
+      } catch (err) {
+        if (active) {
+          console.warn('Live profiles fetch failed:', err?.message || err)
+        }
+      }
+    }
+    loadProfiles()
     return () => {
       active = false
     }
   }, [
+    isLiveUser,
     isAuthenticated,
     account?.userId,
     mode,
+    userLocation.source,
     userLocation.lat,
     userLocation.lng,
     filters.maxDistance,
@@ -233,10 +247,12 @@ export default function App() {
     }
   }, [account?.userId, showToast])
 
+  // Live Supabase users see ONLY real database profiles (no fake/demo accounts)
   const allProfiles = useMemo(() => {
+    if (isLiveUser) return remoteProfiles
     const remoteIds = new Set(remoteProfiles.map((p) => p.id))
     return [...remoteProfiles, ...PROFILES.filter((p) => !remoteIds.has(p.id))]
-  }, [remoteProfiles])
+  }, [isLiveUser, remoteProfiles])
 
   const modeProfiles = useMemo(
     () =>
@@ -765,11 +781,37 @@ export default function App() {
     showToast('Deck & preferences restored')
   }
 
+  const clearMockRecords = useCallback(() => {
+    const isMockId = (id) =>
+      typeof id === 'string' && (id.startsWith('p-') || id.startsWith('f-') || id.startsWith('n-'))
+    setMatches((prev) => prev.filter((m) => !isMockId(m.profileId)))
+    setTaps((prev) => prev.filter((t) => !isMockId(t.profileId)))
+    setFavorites((prev) => prev.filter((id) => !isMockId(id)))
+    setBlockedIds((prev) => prev.filter((id) => !isMockId(id)))
+    setSwipes((prev) => {
+      const next = {}
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!isMockId(k)) next[k] = v
+      })
+      return next
+    })
+  }, [])
+
   const handleAuthSuccess = ({ type, account: nextAccount, profileUpdates, mode: nextMode }) => {
-    setAccount(nextAccount)
+    const cleanAccount = { ...nextAccount, isGuestDemo: false }
+    setAccount(cleanAccount)
     if (nextMode) setMode(nextMode)
+    const nextUser =
+      type === 'signup' && profileUpdates ? { ...user, ...profileUpdates } : user
     if (type === 'signup' && profileUpdates) {
-      setUser((prev) => ({ ...prev, ...profileUpdates }))
+      setUser(nextUser)
+    }
+    if (dataService.isLive && cleanAccount.userId) {
+      clearMockRecords()
+      setActiveMatchId(null)
+      dataService.upsertProfile(cleanAccount.userId, nextUser).catch((err) => {
+        console.warn('Profile sync failed:', err?.message || err)
+      })
     }
     setIsAuthenticated(true)
     setTab('discover')
@@ -777,6 +819,9 @@ export default function App() {
   }
 
   const handleDemoContinue = () => {
+    setAccount({ isGuestDemo: true, userId: null })
+    setMatches((prev) => (prev.length === 0 ? INITIAL_MATCHES : prev))
+    setTaps((prev) => (prev.length === 0 ? INITIAL_TAPS : prev))
     setIsAuthenticated(true)
     setTab('discover')
     showToast('Welcome, Rohan!')
@@ -787,12 +832,14 @@ export default function App() {
     let active = true
     authService.getSession().then((session) => {
       if (active && session?.user) {
+        clearMockRecords()
         setIsAuthenticated(true)
         setAccount((prev) => ({
           ...prev,
           email: session.user.email || prev?.email,
           phone: session.user.phone || prev?.phone,
           userId: session.user.id,
+          isGuestDemo: false,
         }))
       }
     })
@@ -800,21 +847,24 @@ export default function App() {
       if (event === 'SIGNED_OUT' || !session?.user) {
         setIsAuthenticated(false)
         setAccount(null)
+        setRemoteProfiles([])
         return
       }
+      clearMockRecords()
       setIsAuthenticated(true)
       setAccount((prev) => ({
         ...prev,
         email: session.user.email || prev?.email,
         phone: session.user.phone || prev?.phone,
         userId: session.user.id,
+        isGuestDemo: false,
       }))
     })
     return () => {
       active = false
       unsubscribe()
     }
-  }, [])
+  }, [clearMockRecords])
 
   const handleLogout = () => {
     authService.signOut().catch(() => {})
@@ -1159,6 +1209,8 @@ export default function App() {
                   modeConfig={modeConfig}
                   onQuickFilterChange={setQuickFilter}
                   onEnableLocation={handleEnableLocation}
+                  onShareApp={handleShareApp}
+                  isLiveUser={isLiveUser}
                   onOpenProfile={setSelectedProfile}
                   onQuickTap={handleTap}
                   onToggleFavorite={handleToggleFavorite}
@@ -1339,7 +1391,14 @@ export default function App() {
                   user={user}
                   blockedProfiles={blockedProfiles}
                   modeConfig={modeConfig}
-                  onUpdateUser={setUser}
+                  onUpdateUser={(nextUser) => {
+                    setUser(nextUser)
+                    if (isLiveUser && account?.userId) {
+                      dataService.upsertProfile(account.userId, nextUser).catch((err) => {
+                        console.warn('Profile save failed:', err?.message || err)
+                      })
+                    }
+                  }}
                   onUnblock={handleUnblock}
                   onShareApp={handleShareApp}
                   onShareProfile={() => handleShareProfile(user)}

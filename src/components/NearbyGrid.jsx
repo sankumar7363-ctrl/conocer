@@ -28,9 +28,11 @@ export default function NearbyGrid({
   hideExactDistance = false,
   userLocation,
   locating = false,
+  isLiveUser = false,
   modeConfig,
   onQuickFilterChange,
   onEnableLocation,
+  onShareApp,
   onOpenProfile,
   onQuickTap,
   onToggleFavorite,
@@ -99,19 +101,37 @@ export default function NearbyGrid({
           <div className="flex h-full min-h-[280px] flex-col items-center justify-center rounded-[28px] bg-white/85 p-8 text-center ring-1 ring-black/6">
             <Zap className="mb-3 h-8 w-8" style={{ color: modeConfig.textAccent }} />
             <h3 className="font-display text-xl font-semibold text-[#1F1B18]">
-              No profiles match this filter
+              {isLiveUser && quickFilter === 'all'
+                ? 'You’re one of the first nearby'
+                : 'No profiles match this filter'}
             </h3>
             <p className="mt-1 max-w-xs text-xs text-[#6E655E]">
-              Switch back to Nearby or widen your filters to see everyone around you.
+              {isLiveUser && quickFilter === 'all'
+                ? 'As more people join Conocer in your area, their profiles will appear here automatically.'
+                : 'Switch back to Nearby or widen your filters to see everyone around you.'}
             </p>
-            <button
-              type="button"
-              onClick={() => onQuickFilterChange('all')}
-              className="mt-4 rounded-full px-5 py-2 text-xs font-extrabold shadow-sm transition hover:opacity-92"
-              style={{ backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }}
-            >
-              Show everyone nearby
-            </button>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {quickFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => onQuickFilterChange('all')}
+                  className="rounded-full px-5 py-2 text-xs font-extrabold shadow-sm transition hover:opacity-92"
+                  style={{ backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }}
+                >
+                  Show everyone nearby
+                </button>
+              )}
+              {isLiveUser && onShareApp && (
+                <button
+                  type="button"
+                  onClick={onShareApp}
+                  className="rounded-full px-5 py-2 text-xs font-extrabold shadow-sm transition hover:opacity-92"
+                  style={{ backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }}
+                >
+                  Invite friends
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-3 md:grid-cols-4 md:gap-2.5 lg:grid-cols-5">
