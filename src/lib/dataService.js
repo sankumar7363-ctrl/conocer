@@ -13,32 +13,49 @@ function dataUrlToBlob(dataUrl) {
 export const dataService = {
   isLive: isSupabaseConfigured,
 
-  async upsertProfile(userId, profile) {
+  async fetchMyProfile(userId) {
     if (!supabase || !userId) return null
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle()
+    if (error) throw error
+    return data
+  },
+
+  async upsertProfile(userId, profile, { mode = 'date', location = null } = {}) {
+    if (!supabase || !userId) return null
+    const safeAge = Math.min(99, Math.max(18, Number(profile.age) || 25))
     const payload = {
       id: userId,
-      name: profile.name,
-      age: profile.age,
-      city: profile.city,
-      role: profile.role,
-      company: profile.company,
-      bio: profile.bio,
-      intent: profile.intent,
-      gender: profile.gender,
-      pronouns: profile.pronouns,
-      orientation: profile.orientation,
-      relationship_style: profile.relationshipStyle,
+      name: (profile.name || '').trim() || 'Member',
+      age: safeAge,
+      city: profile.city || '',
+      role: profile.role || '',
+      company: profile.company || '',
+      bio: profile.bio || '',
+      intent: profile.intent || 'Dates & Chat',
+      mode: ['date', 'friends', 'network'].includes(mode) ? mode : 'date',
+      gender: profile.gender || 'Prefer not to say',
+      pronouns: profile.pronouns || 'they/them',
+      orientation: profile.orientation || 'Prefer not to say',
+      relationship_style: profile.relationshipStyle || 'Prefer not to say',
       show_identity_on_profile: profile.showIdentityOnProfile ?? true,
       hide_exact_distance: Boolean(profile.hideExactDistance),
       incognito: Boolean(profile.incognito),
       hide_from_contacts: Boolean(profile.hideFromContacts),
-      right_now_status: profile.rightNowStatus,
-      opening_move: profile.openingMove,
-      interests: profile.interests || [],
-      photos: profile.photos || [],
+      right_now_status: profile.rightNowStatus || '',
+      opening_move: profile.openingMove || '',
+      interests: Array.isArray(profile.interests) ? profile.interests : [],
+      photos: Array.isArray(profile.photos) ? profile.photos : [],
       online: profile.online ?? true,
       last_active: new Date().toISOString(),
       updated_at: new Date().toISOString(),
+    }
+    if (location && typeof location.lat === 'number' && typeof location.lng === 'number') {
+      payload.lat = location.lat
+      payload.lng = location.lng
     }
     const { data, error } = await supabase.from('profiles').upsert(payload).select().single()
     if (error) throw error

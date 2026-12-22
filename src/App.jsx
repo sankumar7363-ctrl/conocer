@@ -797,22 +797,55 @@ export default function App() {
     })
   }, [])
 
-  const handleAuthSuccess = ({ type, account: nextAccount, profileUpdates, mode: nextMode }) => {
+  const handleAuthSuccess = async ({
+    type,
+    account: nextAccount,
+    profileUpdates,
+    mode: nextMode,
+  }) => {
     const cleanAccount = { ...nextAccount, isGuestDemo: false }
     setAccount(cleanAccount)
+    const targetMode = nextMode || mode
     if (nextMode) setMode(nextMode)
-    const nextUser =
+
+    const baseUser =
       type === 'signup' && profileUpdates ? { ...user, ...profileUpdates } : user
     if (type === 'signup' && profileUpdates) {
-      setUser(nextUser)
+      setUser(baseUser)
     }
+
     if (dataService.isLive && cleanAccount.userId) {
       clearMockRecords()
       setActiveMatchId(null)
-      dataService.upsertProfile(cleanAccount.userId, nextUser).catch((err) => {
-        console.warn('Profile sync failed:', err?.message || err)
-      })
+      try {
+        if (type === 'login') {
+          const existing = await dataService.fetchMyProfile(cleanAccount.userId)
+          if (existing) {
+            setUser((prev) => ({
+              ...prev,
+              ...normalizeRemoteProfile(existing),
+              showIdentityOnProfile: existing.show_identity_on_profile ?? true,
+              hideExactDistance: Boolean(existing.hide_exact_distance),
+              incognito: Boolean(existing.incognito),
+              hideFromContacts: Boolean(existing.hide_from_contacts),
+            }))
+          } else {
+            await dataService.upsertProfile(cleanAccount.userId, baseUser, {
+              mode: targetMode,
+              location: userLocation,
+            })
+          }
+        } else {
+          await dataService.upsertProfile(cleanAccount.userId, baseUser, {
+            mode: targetMode,
+            location: userLocation,
+          })
+        }
+      } catch (err) {
+        showToast(`Database sync error: ${err?.message || 'check RLS policies'}`)
+      }
     }
+
     setIsAuthenticated(true)
     setTab('discover')
     showToast(type === 'signup' ? `Welcome to Conocer, ${profileUpdates?.name || 'friend'}!` : 'Signed in')
@@ -830,17 +863,51 @@ export default function App() {
   useEffect(() => {
     if (!authService.isLive) return undefined
     let active = true
+    const syncSessionUser = async (sessionUser) => {
+      clearMockRecords()
+      setIsAuthenticated(true)
+      setAccount((prev) => ({
+        ...prev,
+        email: sessionUser.email || prev?.email,
+        phone: sessionUser.phone || prev?.phone,
+        userId: sessionUser.id,
+        isGuestDemo: false,
+      }))
+      try {
+        const existing = await dataService.fetchMyProfile(sessionUser.id)
+        if (!active) return
+        if (existing) {
+          setUser((prev) => ({
+            ...prev,
+            ...normalizeRemoteProfile(existing),
+            showIdentityOnProfile: existing.show_identity_on_profile ?? true,
+            hideExactDistance: Boolean(existing.hide_exact_distance),
+            incognito: Boolean(existing.incognito),
+            hideFromContacts: Boolean(existing.hide_from_contacts),
+          }))
+        } else {
+          const meta = sessionUser.user_metadata || {}
+          await dataService.upsertProfile(
+            sessionUser.id,
+            {
+              ...user,
+              name: meta.name || user.name || 'Member',
+              age: meta.age || user.age || 25,
+              city: meta.city || user.city || '',
+            },
+            { mode, location: userLocation },
+          )
+        }
+      } catch (err) {
+        if (active) {
+          showToast(`Profile sync error: ${err?.message || 'check database'}`)
+        }
+      }
+    }
+
     authService.getSession().then((session) => {
       if (active && session?.user) {
-        clearMockRecords()
-        setIsAuthenticated(true)
-        setAccount((prev) => ({
-          ...prev,
-          email: session.user.email || prev?.email,
-          phone: session.user.phone || prev?.phone,
-          userId: session.user.id,
-          isGuestDemo: false,
-        }))
+        syncSessionUser(session.user)
       }
     })
     const unsubscribe = authService.onAuthStateChange((event, session) => {
@@ -850,20 +917,13 @@ export default function App() {
         setRemoteProfiles([])
         return
       }
-      clearMockRecords()
-      setIsAuthenticated(true)
-      setAccount((prev) => ({
-        ...prev,
-        email: session.user.email || prev?.email,
-        phone: session.user.phone || prev?.phone,
-        userId: session.user.id,
-        isGuestDemo: false,
-      }))
+      syncSessionUser(session.user)
     })
     return () => {
       active = false
       unsubscribe()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clearMockRecords])
 
   const handleLogout = () => {
@@ -1394,9 +1454,11 @@ export default function App() {
                   onUpdateUser={(nextUser) => {
                     setUser(nextUser)
                     if (isLiveUser && account?.userId) {
-                      dataService.upsertProfile(account.userId, nextUser).catch((err) => {
-                        console.warn('Profile save failed:', err?.message || err)
-                      })
+                      dataService
+                        .upsertProfile(account.userId, nextUser, { mode, location: userLocation })
+                        .catch((err) => {
+                          showToast(`Save failed: ${err?.message || 'check database'}`)
+                        })
                     }
                   }}
                   onUnblock={handleUnblock}
