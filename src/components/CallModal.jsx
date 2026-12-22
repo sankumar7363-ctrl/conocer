@@ -94,11 +94,11 @@ export default function CallModal({
         })
         .catch(() => {
           if (!cancelled) {
-            setMediaNote('Demo preview mode (camera/mic permission not granted)')
+            setMediaNote('Camera or microphone permission is currently turned off')
           }
         })
     } else {
-      setMediaNote('Demo preview mode')
+      setMediaNote('Camera/mic unavailable on this device')
     }
 
     // Simulated ringing -> connected transition

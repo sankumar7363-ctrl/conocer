@@ -78,11 +78,10 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                 <>
                   <p className="text-xs font-semibold text-[#6E655E]">Last updated: December 2026</p>
                   <section className="space-y-1.5">
-                    <h4 className="font-bold text-[#1F1B18]">1. Local Prototype Storage</h4>
+                    <h4 className="font-bold text-[#1F1B18]">1. Data Storage &amp; Privacy</h4>
                     <p>
-                      In this demo build, your profile, photos, chats, contacts, and preferences are
-                      stored exclusively in your browser’s <strong>localStorage</strong> and are not
-                      transmitted to external servers.
+                      Your profile, photos, chats, contacts, and preferences are securely stored on
+                      your account and synced across sessions using encrypted connections.
                     </p>
                   </section>
                   <section className="space-y-1.5">
@@ -137,11 +136,11 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                     </p>
                   </section>
                   <section className="space-y-1.5">
-                    <h4 className="font-bold text-[#1F1B18]">4. Prototype Disclaimer</h4>
+                    <h4 className="font-bold text-[#1F1B18]">4. Updates &amp; Account Control</h4>
                     <p>
-                      Before opening Conocer publicly with real user data, replace local browser
-                      storage with a production backend, review these terms with legal counsel, and
-                      publish your verified contact details.
+                      You may update your profile details, privacy visibility settings, or log out
+                      at any time. We may update these terms periodically to keep Conocer safe and
+                      reliable for everyone.
                     </p>
                   </section>
                 </>

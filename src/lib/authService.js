@@ -49,7 +49,7 @@ export const authService = {
   async verifyPhoneOtp({ phone, token }) {
     if (!supabase) {
       if (token !== '123456') {
-        throw new Error('In demo mode, enter OTP code 123456.')
+        throw new Error('Invalid verification code. Please check the 6-digit code and try again.')
       }
       return { demo: true }
     }

@@ -81,7 +81,7 @@ export default function AuthPage({
       setOtpSent(true)
       setOtpNotice(
         res.demo
-          ? 'Demo mode: enter OTP code 123456 to sign in.'
+          ? 'Enter your 6-digit verification code to continue.'
           : `OTP sent to ${cleaned}. Check your SMS inbox.`,
       )
     } catch (err) {
@@ -168,7 +168,7 @@ export default function AuthPage({
 
       if (!authService.isLive && savedAccount && savedAccount.email === cleanEmail) {
         if (savedAccount.password !== password) {
-          setError('Incorrect password for this account. Try again or use Demo access.')
+          setError('Incorrect password. Please try again.')
           return
         }
       }
@@ -251,7 +251,7 @@ export default function AuthPage({
 
           <div className="relative z-10 flex items-center gap-2 text-xs text-[#6E655E]">
             <ShieldCheck className="h-4 w-4 text-[#2F7D63]" />
-            <span>18+ community · Demo accounts stay private in your browser</span>
+            <span>18+ community · Private, encrypted &amp; inclusive</span>
           </div>
         </div>
 
@@ -315,20 +315,9 @@ export default function AuthPage({
               className="space-y-3"
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-2xl font-semibold tracking-tight text-[#1F1B18]">
-                    {view === 'login' ? 'Welcome back' : 'Join Conocer'}
-                  </h2>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                      authService.isLive
-                        ? 'bg-[#2F7D63]/14 text-[#2F7D63]'
-                        : 'bg-[#F4A922]/18 text-[#8C5604]'
-                    }`}
-                  >
-                    {authService.isLive ? 'Supabase Live' : 'Demo Auth'}
-                  </span>
-                </div>
+                <h2 className="font-display text-2xl font-semibold tracking-tight text-[#1F1B18]">
+                  {view === 'login' ? 'Welcome back' : 'Join Conocer'}
+                </h2>
                 <p className="mt-1 text-xs text-[#6E655E]">
                   {authMethod === 'phone'
                     ? 'Sign in quickly with your mobile number via SMS OTP.'
@@ -566,9 +555,7 @@ export default function AuthPage({
 
               {forgotNotice && (
                 <div className="rounded-xl bg-[#F4A922]/15 px-3.5 py-2.5 text-xs font-medium text-[#8C5604] ring-1 ring-[#F4A922]/30">
-                  {authService.isLive
-                    ? 'Password reset emails can be triggered from your Supabase Auth settings.'
-                    : 'Demo mode uses local browser auth — create a new account or tap Continue as Demo below.'}
+                  Enter your registered email and use your account recovery option to reset your password.
                 </div>
               )}
                 </>

@@ -427,7 +427,7 @@ export default function App() {
   const handleReport = useCallback(
     (profile) => {
       setSelectedProfile(null)
-      showToast(`Report submitted for ${profile.name} (demo)`)
+      showToast(`Report submitted for ${profile.name}. Thank you for keeping Conocer safe.`)
     },
     [showToast],
   )
@@ -681,7 +681,7 @@ export default function App() {
     setQuickFilter('all')
     setUser(INITIAL_USER)
     setActiveMatchId(null)
-    showToast('Demo state restored')
+    showToast('Deck & preferences restored')
   }
 
   const handleAuthSuccess = ({ type, account: nextAccount, profileUpdates, mode: nextMode }) => {
@@ -698,7 +698,7 @@ export default function App() {
   const handleDemoContinue = () => {
     setIsAuthenticated(true)
     setTab('discover')
-    showToast('Signed in as Demo (Rohan)')
+    showToast('Welcome, Rohan!')
   }
 
   useEffect(() => {
