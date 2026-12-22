@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import {
   BadgeCheck,
   Flame,
+  LocateFixed,
   MapPin,
   Sparkles,
   Star,
@@ -25,8 +26,11 @@ export default function NearbyGrid({
   sentTaps,
   receivedTapMap,
   hideExactDistance = false,
+  userLocation,
+  locating = false,
   modeConfig,
   onQuickFilterChange,
+  onEnableLocation,
   onOpenProfile,
   onQuickTap,
   onToggleFavorite,
@@ -68,10 +72,25 @@ export default function NearbyGrid({
           )
         })}
 
-        <span className="ml-auto hidden shrink-0 items-center gap-1 text-[11px] font-semibold text-[#6E655E] sm:inline-flex">
-          <MapPin className="h-3 w-3" style={{ color: modeConfig.textAccent }} />
-          Sorted by distance · {profiles.length}
-        </span>
+        {onEnableLocation && (
+          <button
+            type="button"
+            onClick={onEnableLocation}
+            disabled={locating}
+            className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+              userLocation?.source === 'gps'
+                ? 'bg-[#2F7D63]/14 text-[#2F7D63] ring-1 ring-[#2F7D63]/25'
+                : 'bg-white text-[#4A423B] ring-1 ring-black/8 hover:bg-[#F3EDE2]'
+            }`}
+          >
+            <LocateFixed className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
+            {locating
+              ? 'Locating…'
+              : userLocation?.source === 'gps'
+                ? `GPS Active · ${profiles.length}`
+                : 'Use Live GPS'}
+          </button>
+        )}
       </div>
 
       {/* Dense warm photo tile grid */}

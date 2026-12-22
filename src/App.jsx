@@ -39,6 +39,13 @@ import ShareModal from './components/ShareModal'
 import LegalModal from './components/LegalModal'
 import AvatarImage from './components/AvatarImage'
 import { shareLink } from './utils/shareApp'
+import { authService } from './lib/authService'
+import { dataService } from './lib/dataService'
+import {
+  DEFAULT_CENTER,
+  haversineDistanceMeters,
+  requestUserLocation,
+} from './utils/location'
 
 const STORAGE_KEY = 'conocer_app_state_v2'
 
@@ -79,6 +86,9 @@ export default function App() {
   const [matches, setMatches] = useState(saved?.matches || INITIAL_MATCHES)
   const [taps, setTaps] = useState(saved?.taps || INITIAL_TAPS)
   const [favorites, setFavorites] = useState(saved?.favorites || ['p-camila'])
+  const [superWavesLeft, setSuperWavesLeft] = useState(
+    typeof saved?.superWavesLeft === 'number' ? saved.superWavesLeft : 3,
+  )
   const [blockedIds, setBlockedIds] = useState(saved?.blockedIds || [])
   const [filters, setFilters] = useState(saved?.filters || DEFAULT_FILTERS)
   const [activeMatchId, setActiveMatchId] = useState(null)
@@ -88,6 +98,10 @@ export default function App() {
   const [shareOpen, setShareOpen] = useState(false)
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' })
   const [contacts, setContacts] = useState(saved?.contacts || [])
+  const [userLocation, setUserLocation] = useState(
+    saved?.userLocation || { ...DEFAULT_CENTER, source: 'default' },
+  )
+  const [locating, setLocating] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [exitDirection, setExitDirection] = useState(null)
   const [typingId, setTypingId] = useState(null)
@@ -109,15 +123,17 @@ export default function App() {
           matches,
           taps,
           favorites,
+          superWavesLeft,
           blockedIds,
           contacts,
+          userLocation,
           filters,
         }),
       )
     } catch {
       setToast('Storage is nearly full — remove a large photo to keep saving changes.')
     }
-  }, [mode, isAuthenticated, account, discoverView, user, swipes, matches, taps, favorites, blockedIds, contacts, filters])
+  }, [mode, isAuthenticated, account, discoverView, user, swipes, matches, taps, favorites, superWavesLeft, blockedIds, contacts, userLocation, filters])
 
   const showToast = useCallback((msg) => {
     setToast(msg)
@@ -126,12 +142,47 @@ export default function App() {
     }, 2400)
   }, [])
 
+  const handleEnableLocation = useCallback(async () => {
+    setLocating(true)
+    try {
+      const coords = await requestUserLocation({ fuzzMeters: 200 })
+      setUserLocation(coords)
+      if (dataService.isLive && account?.userId) {
+        dataService.updateLocation(account.userId, coords.lat, coords.lng).catch(() => {})
+      }
+      showToast('Live GPS enabled — distances updated (fuzzed for privacy)')
+    } catch (err) {
+      showToast(err.message || 'Could not access location.')
+    } finally {
+      setLocating(false)
+    }
+  }, [account?.userId, showToast])
+
   const modeProfiles = useMemo(
     () =>
-      PROFILES.filter((p) => p.mode === mode && !blockedIds.includes(p.id)).sort(
-        (a, b) => a.distanceMeters - b.distanceMeters,
-      ),
-    [mode, blockedIds],
+      PROFILES.filter((p) => p.mode === mode && !blockedIds.includes(p.id))
+        .map((p) => {
+          if (
+            typeof p.lat === 'number' &&
+            typeof p.lng === 'number' &&
+            userLocation?.source === 'gps'
+          ) {
+            const meters = haversineDistanceMeters(
+              userLocation.lat,
+              userLocation.lng,
+              p.lat,
+              p.lng,
+            )
+            return {
+              ...p,
+              distanceMeters: meters,
+              distanceKm: Number((meters / 1000).toFixed(2)),
+            }
+          }
+          return p
+        })
+        .sort((a, b) => a.distanceMeters - b.distanceMeters),
+    [mode, blockedIds, userLocation],
   )
 
   const modeMatches = useMemo(
@@ -578,12 +629,53 @@ export default function App() {
     showToast(profile ? `Removed ${profile.name}` : 'Removed')
   }
 
+  const handleSuperWave = useCallback(
+    (profile) => {
+      if (superWavesLeft <= 0) {
+        showToast('No SuperWaves left today — resets tomorrow!')
+        return
+      }
+      setSuperWavesLeft((n) => Math.max(0, n - 1))
+      setTaps((prev) => {
+        const filtered = prev.filter(
+          (t) => !(t.profileId === profile.id && t.direction === 'sent'),
+        )
+        return [
+          {
+            id: `tap-${Date.now()}`,
+            profileId: profile.id,
+            mode: profile.mode,
+            type: 'superwave',
+            direction: 'sent',
+            timestamp: Date.now(),
+          },
+          ...filtered,
+        ]
+      })
+      if (dataService.isLive && account?.userId) {
+        dataService
+          .recordTap({
+            fromUser: account.userId,
+            toUser: profile.id,
+            mode: profile.mode,
+            type: 'superwave',
+          })
+          .catch(() => {})
+      }
+      ensureThread(profile)
+      setMatchModalProfile(profile)
+      showToast(`🌊 SuperWave sent to ${profile.name}!`)
+    },
+    [superWavesLeft, account?.userId, ensureThread, showToast],
+  )
+
   const handleResetDemo = () => {
     setSwipes({})
     setHistory([])
     setMatches(INITIAL_MATCHES)
     setTaps(INITIAL_TAPS)
     setFavorites(['p-camila'])
+    setSuperWavesLeft(3)
     setBlockedIds([])
     setFilters(DEFAULT_FILTERS)
     setQuickFilter('all')
@@ -609,7 +701,33 @@ export default function App() {
     showToast('Signed in as Demo (Rohan)')
   }
 
+  useEffect(() => {
+    if (!authService.isLive) return undefined
+    let active = true
+    authService.getSession().then((session) => {
+      if (active && session?.user) {
+        setIsAuthenticated(true)
+        setAccount((prev) => ({
+          ...prev,
+          email: session.user.email || prev?.email,
+          phone: session.user.phone || prev?.phone,
+          userId: session.user.id,
+        }))
+      }
+    })
+    const unsubscribe = authService.onAuthStateChange((session) => {
+      if (session?.user) {
+        setIsAuthenticated(true)
+      }
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
+
   const handleLogout = () => {
+    authService.signOut().catch(() => {})
     setIsAuthenticated(false)
     setSelectedProfile(null)
     setMatchModalProfile(null)
@@ -946,8 +1064,11 @@ export default function App() {
                   sentTaps={sentTapIds}
                   receivedTapMap={receivedTapMap}
                   hideExactDistance={Boolean(user.hideExactDistance)}
+                  userLocation={userLocation}
+                  locating={locating}
                   modeConfig={modeConfig}
                   onQuickFilterChange={setQuickFilter}
+                  onEnableLocation={handleEnableLocation}
                   onOpenProfile={setSelectedProfile}
                   onQuickTap={handleTap}
                   onToggleFavorite={handleToggleFavorite}
@@ -1183,6 +1304,7 @@ export default function App() {
         profile={selectedProfile}
         isFavorite={selectedProfile ? favorites.includes(selectedProfile.id) : false}
         sentTapType={selectedProfile ? sentTapMap[selectedProfile.id] : null}
+        superWavesLeft={superWavesLeft}
         userInterests={user.interests}
         hideExactDistance={Boolean(user.hideExactDistance)}
         modeConfig={modeConfig}
@@ -1190,6 +1312,7 @@ export default function App() {
         onMessage={handleOpenMessage}
         onStartCall={handleStartCall}
         onTap={handleTap}
+        onSuperWave={handleSuperWave}
         onToggleFavorite={handleToggleFavorite}
         onBlock={handleBlock}
         onReport={handleReport}

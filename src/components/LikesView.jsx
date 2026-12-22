@@ -36,7 +36,11 @@ export default function LikesView({
 
   const receivedTaps = taps
     .filter((t) => t.direction === 'received')
-    .sort((a, b) => b.timestamp - a.timestamp)
+    .sort((a, b) => {
+      if (a.type === 'superwave' && b.type !== 'superwave') return -1
+      if (b.type === 'superwave' && a.type !== 'superwave') return 1
+      return b.timestamp - a.timestamp
+    })
     .map((t) => ({ ...t, profile: profiles.find((p) => p.id === t.profileId) }))
     .filter((t) => Boolean(t.profile))
 
@@ -97,13 +101,18 @@ export default function LikesView({
           <div className="space-y-2.5">
             {receivedTaps.map((tap, idx) => {
               const meta = TAP_TYPES.find((t) => t.id === tap.type) || TAP_TYPES[0]
+              const isSuper = tap.type === 'superwave'
               return (
                 <motion.div
                   key={tap.id}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.04 }}
-                  className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5 shadow-2xs ring-1 ring-black/6 transition hover:ring-black/15"
+                  className={`flex items-center justify-between gap-3 rounded-2xl p-3.5 shadow-2xs transition ${
+                    isSuper
+                      ? 'bg-gradient-to-r from-[#F4A922]/18 via-white to-[#E05A47]/10 ring-2 ring-[#F4A922]'
+                      : 'bg-white ring-1 ring-black/6 hover:ring-black/15'
+                  }`}
                 >
                   <button
                     type="button"
@@ -122,12 +131,17 @@ export default function LikesView({
                       </span>
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-sm font-bold text-[#1F1B18]">
                           {tap.profile.name}, {tap.profile.age}
                         </span>
                         {tap.profile.verified && (
                           <BadgeCheck className="h-4 w-4 shrink-0 fill-[#F4A922] text-[#1F1B18]" />
+                        )}
+                        {isSuper && (
+                          <span className="rounded-full bg-[#F4A922] px-2 py-0.5 text-[9px] font-black tracking-wider text-white uppercase">
+                            SuperWave
+                          </span>
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-[#6E655E]">

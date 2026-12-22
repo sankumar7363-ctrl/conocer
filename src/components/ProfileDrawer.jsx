@@ -15,6 +15,7 @@ import {
   Share2,
   Star,
   Video,
+  Waves,
   X,
 } from 'lucide-react'
 import { TAP_TYPES, formatDistance } from '../data/profiles'
@@ -24,6 +25,7 @@ export default function ProfileDrawer({
   profile,
   isFavorite,
   sentTapType,
+  superWavesLeft = 3,
   userInterests = [],
   hideExactDistance = false,
   modeConfig,
@@ -31,6 +33,7 @@ export default function ProfileDrawer({
   onMessage,
   onStartCall,
   onTap,
+  onSuperWave,
   onToggleFavorite,
   onBlock,
   onReport,
@@ -285,6 +288,43 @@ export default function ProfileDrawer({
                     })}
                   </div>
                 </div>
+
+                {/* SuperWave priority button */}
+                {onSuperWave && (
+                  <button
+                    type="button"
+                    onClick={() => onSuperWave(profile)}
+                    disabled={sentTapType === 'superwave' || superWavesLeft <= 0}
+                    className="flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left shadow-sm ring-1 transition hover:opacity-95 disabled:opacity-55"
+                    style={{
+                      background:
+                        sentTapType === 'superwave'
+                          ? 'rgba(47, 125, 99, 0.14)'
+                          : 'linear-gradient(135deg, #F4A922 0%, #E05A47 100%)',
+                      color: sentTapType === 'superwave' ? '#1E5341' : '#FFFFFF',
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Waves className="h-5 w-5" />
+                      <span>
+                        <span className="block text-sm font-extrabold">
+                          {sentTapType === 'superwave'
+                            ? 'SuperWave Sent!'
+                            : 'Send a SuperWave'}
+                        </span>
+                        <span className="block text-[11px] opacity-90">
+                          {sentTapType === 'superwave'
+                            ? `${profile.name} will see you at the top`
+                            : 'Stand out instantly with a priority wave'}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="rounded-full bg-white/25 px-2.5 py-1 text-[10px] font-black backdrop-blur-xs">
+                      {superWavesLeft} left
+                    </span>
+                  </button>
+                )}
 
                 <div className="flex items-center justify-between gap-4 border-t border-black/8 pt-3 text-xs font-semibold text-[#6E655E]">
                   {onShare ? (

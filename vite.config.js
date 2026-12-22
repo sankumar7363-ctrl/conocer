@@ -16,6 +16,7 @@ export default defineConfig({
           react: ['react', 'react-dom'],
           motion: ['framer-motion'],
           icons: ['lucide-react'],
+          supabase: ['@supabase/supabase-js'],
         },
       },
     },

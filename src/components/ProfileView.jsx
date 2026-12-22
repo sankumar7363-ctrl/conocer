@@ -29,6 +29,8 @@ import {
 } from '../data/profiles'
 import AvatarImage from './AvatarImage'
 import { compressImageFile } from '../utils/compressImage'
+import { isSupabaseConfigured } from '../lib/supabase'
+import { isDailyConfigured } from '../lib/callService'
 
 export default function ProfileView({
   user,
@@ -637,6 +639,33 @@ export default function ProfileView({
               ))}
             </div>
           )}
+        </div>
+
+        {/* Backend & Live Calling Status */}
+        <div className="rounded-[24px] bg-white p-4 shadow-2xs ring-1 ring-black/6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#6E655E]">Backend &amp; Calling</span>
+            <div className="flex flex-wrap gap-2">
+              <span
+                className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                  isSupabaseConfigured
+                    ? 'bg-[#2F7D63]/14 text-[#2F7D63]'
+                    : 'bg-[#F4A922]/16 text-[#8C5604]'
+                }`}
+              >
+                Supabase: {isSupabaseConfigured ? 'Connected' : 'Local Demo'}
+              </span>
+              <span
+                className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                  isDailyConfigured
+                    ? 'bg-[#2F7D63]/14 text-[#2F7D63]'
+                    : 'bg-[#FAF6F0] text-[#6E655E] ring-1 ring-black/6'
+                }`}
+              >
+                Calls: {isDailyConfigured ? 'Daily.co Live' : 'Local Preview'}
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Legal & Safety Links */}

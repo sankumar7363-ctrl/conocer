@@ -24,6 +24,10 @@ jobs:
       - name: Build production app
         env:
           VITE_BASE_PATH: ./
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_DAILY_DOMAIN: ${{ secrets.VITE_DAILY_DOMAIN }}
+          VITE_DAILY_ROOM_URL: ${{ secrets.VITE_DAILY_ROOM_URL }}
         run: npm run build
 
       - name: Add Hugging Face Space metadata

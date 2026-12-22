@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import AvatarImage from './AvatarImage'
+import { getDailyCallUrl, isDailyConfigured } from '../lib/callService'
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60)
@@ -40,6 +41,14 @@ export default function CallModal({
   const durationRef = useRef(0)
 
   const isVideo = call?.type === 'video'
+  const dailyUrl =
+    call && isDailyConfigured
+      ? getDailyCallUrl({
+          peerId: call.profile.id,
+          type: call.type,
+          userName: user?.name || 'Guest',
+        })
+      : null
 
   const stopTracks = () => {
     if (streamRef.current) {
@@ -51,6 +60,10 @@ export default function CallModal({
 
   useEffect(() => {
     if (!call) return
+    if (dailyUrl) {
+      setStatus('connected')
+      return undefined
+    }
     setStatus('calling')
     setDuration(0)
     durationRef.current = 0
@@ -98,7 +111,7 @@ export default function CallModal({
       clearTimeout(connectTimer)
       stopTracks()
     }
-  }, [call])
+  }, [call, dailyUrl])
 
   // Live timer while connected
   useEffect(() => {
@@ -201,6 +214,18 @@ export default function CallModal({
               </button>
             </div>
 
+            {/* Live Daily.co WebRTC Room when configured */}
+            {dailyUrl ? (
+              <div className="relative z-10 flex flex-1 flex-col">
+                <iframe
+                  src={dailyUrl}
+                  title={`Live ${call.type} call with ${call.profile.name}`}
+                  allow="camera; microphone; fullscreen; display-capture; autoplay"
+                  className="h-full w-full flex-1 border-0 bg-[#16120F]"
+                />
+              </div>
+            ) : (
+              <>
             {/* Center identity / ringing ring */}
             <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
               {(!isVideo || status === 'calling') && (
@@ -378,6 +403,8 @@ export default function CallModal({
                 <PhoneOff className="h-6 w-6" />
               </button>
             </div>
+              </>
+            )}
           </motion.div>
         </motion.div>
       )}
