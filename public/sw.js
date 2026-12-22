@@ -1,11 +1,11 @@
-const CACHE_NAME = 'conocer-shell-v2'
+const CACHE_NAME = 'conocer-shell-v3'
 const APP_SHELL = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/icon-192.png',
-  '/icon-512.png',
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon.svg',
+  './icon-192.png',
+  './icon-512.png',
 ]
 
 self.addEventListener('install', (event) => {
@@ -41,6 +41,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html'))),
+      .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html'))),
   )
 })
