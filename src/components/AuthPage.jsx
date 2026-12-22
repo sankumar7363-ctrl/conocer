@@ -39,7 +39,7 @@ export default function AuthPage({
   const [authMethod, setAuthMethod] = useState('email') // 'email' | 'phone'
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
-  const [forgotNotice, setForgotNotice] = useState(false)
+  const [infoMsg, setInfoMsg] = useState('')
   const [loading, setLoading] = useState(false)
 
   // Phone OTP fields
@@ -63,21 +63,46 @@ export default function AuthPage({
   const switchView = (next) => {
     setView(next)
     setError('')
-    setForgotNotice(false)
+    setInfoMsg('')
     setOtpNotice('')
+    setOtpSent(false)
+    setOtpCode('')
   }
 
-  const handleSendOtp = async () => {
+  const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)
+  const isValidPhone = (val) => /^\+[1-9]\d{9,14}$/.test(val)
+
+  const handleForgotPassword = async () => {
     setError('')
-    setOtpNotice('')
-    const cleaned = phone.trim().replace(/\s+/g, '')
-    if (cleaned.length < 10 || !cleaned.startsWith('+')) {
-      setError('Enter phone number with country code (e.g. +919876543210).')
+    setInfoMsg('')
+    const cleanEmail = email.trim().toLowerCase()
+    if (!isValidEmail(cleanEmail)) {
+      setError('Enter your registered email address first, then click Forgot password.')
       return
     }
     setLoading(true)
     try {
-      const res = await authService.sendPhoneOtp(cleaned)
+      await authService.resetPassword(cleanEmail)
+      setInfoMsg(`Password reset link sent to ${cleanEmail}. Check your inbox and spam folder.`)
+    } catch (err) {
+      setError(err.message || 'Could not send reset email.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSendOtp = async () => {
+    setError('')
+    setInfoMsg('')
+    setOtpNotice('')
+    const cleaned = phone.trim().replace(/[\s\-()]/g, '')
+    if (!isValidPhone(cleaned)) {
+      setError('Enter a valid phone number with country code (e.g. +919876543210).')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await authService.sendPhoneOtp(cleaned, { isSignup: view === 'signup' })
       setOtpSent(true)
       setOtpNotice(
         res.demo
@@ -85,6 +110,7 @@ export default function AuthPage({
           : `OTP sent to ${cleaned}. Check your SMS inbox.`,
       )
     } catch (err) {
+      setOtpSent(false)
       setError(err.message || 'Could not send OTP.')
     } finally {
       setLoading(false)
@@ -94,7 +120,7 @@ export default function AuthPage({
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
-    setForgotNotice(false)
+    setInfoMsg('')
 
     // Phone OTP flow
     if (authMethod === 'phone') {
@@ -102,13 +128,40 @@ export default function AuthPage({
         await handleSendOtp()
         return
       }
+      const cleaned = phone.trim().replace(/[\s\-()]/g, '')
+      const cleanOtp = otpCode.trim()
+      if (!/^\d{6}$/.test(cleanOtp)) {
+        setError('Please enter the 6-digit OTP code.')
+        return
+      }
+      if (view === 'signup') {
+        if (!name.trim()) {
+          setError('Please enter your first name.')
+          return
+        }
+        const parsedAge = Number(age)
+        if (!parsedAge || parsedAge < 18 || parsedAge > 99) {
+          setError('You must be 18 or older to join Conocer.')
+          return
+        }
+      }
       setLoading(true)
       try {
-        const cleaned = phone.trim().replace(/\s+/g, '')
-        const res = await authService.verifyPhoneOtp({ phone: cleaned, token: otpCode.trim() })
+        const res = await authService.verifyPhoneOtp({ phone: cleaned, token: cleanOtp })
         onAuthSuccess({
-          type: 'login',
+          type: view === 'signup' ? 'signup' : 'login',
           account: { phone: cleaned, userId: res.data?.user?.id || null },
+          profileUpdates:
+            view === 'signup'
+              ? {
+                  name: name.trim(),
+                  age: Number(age),
+                  city: city.trim() || 'Indiranagar, Bengaluru',
+                  gender,
+                  pronouns,
+                  orientation,
+                }
+              : undefined,
           mode: selectedMode,
         })
       } catch (err) {
@@ -120,7 +173,7 @@ export default function AuthPage({
     }
 
     const cleanEmail = email.trim().toLowerCase()
-    if (!cleanEmail || !cleanEmail.includes('@')) {
+    if (!isValidEmail(cleanEmail)) {
       setError('Please enter a valid email address.')
       return
     }
@@ -150,9 +203,18 @@ export default function AuthPage({
             city: city.trim() || 'Indiranagar, Bengaluru',
           },
         })
+        if (res.needsEmailConfirm) {
+          setInfoMsg(
+            `Account created! We sent a verification link to ${cleanEmail}. Please confirm your email, then log in.`,
+          )
+          setView('login')
+          setPassword('')
+          return
+        }
+        // Never persist plaintext passwords in client storage
         onAuthSuccess({
           type: 'signup',
-          account: { email: cleanEmail, password, userId: res.data?.user?.id || null },
+          account: { email: cleanEmail, userId: res.data?.user?.id || null },
           profileUpdates: {
             name: name.trim(),
             age: parsedAge,
@@ -166,17 +228,18 @@ export default function AuthPage({
         return
       }
 
-      if (!authService.isLive && savedAccount && savedAccount.email === cleanEmail) {
-        if (savedAccount.password !== password) {
-          setError('Incorrect password. Please try again.')
+      if (!authService.isLive) {
+        if (!savedAccount?.email || savedAccount.email !== cleanEmail) {
+          setError('No account found with this email. Please create an account first.')
           return
         }
       }
 
       const res = await authService.signInWithEmail({ email: cleanEmail, password })
+      // Never persist plaintext passwords in client storage
       onAuthSuccess({
         type: 'login',
-        account: { email: cleanEmail, password, userId: res.data?.user?.id || null },
+        account: { email: cleanEmail, userId: res.data?.user?.id || null },
         mode: selectedMode,
       })
     } catch (err) {
@@ -348,7 +411,10 @@ export default function AuthPage({
                   onClick={() => {
                     setAuthMethod('phone')
                     setError('')
-                    setForgotNotice(false)
+                    setInfoMsg('')
+                    setOtpSent(false)
+                    setOtpCode('')
+                    setOtpNotice('')
                   }}
                   className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-bold transition ${
                     authMethod === 'phone' ? 'bg-white text-[#1F1B18] shadow-xs' : 'text-[#6E655E]'
@@ -366,7 +432,14 @@ export default function AuthPage({
                     <input
                       type="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value)
+                        if (otpSent) {
+                          setOtpSent(false)
+                          setOtpCode('')
+                          setOtpNotice('')
+                        }
+                      }}
                       placeholder="+91 98765 43210"
                       className="w-full rounded-2xl bg-[#FAF6F0] py-2.5 pr-3 pl-10 text-sm text-[#1F1B18] ring-1 ring-black/8 placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
                     />
@@ -545,20 +618,21 @@ export default function AuthPage({
                 <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => setForgotNotice(true)}
-                    className="text-[11px] font-semibold text-[#6E655E] hover:text-[#1F1B18]"
+                    onClick={handleForgotPassword}
+                    disabled={loading}
+                    className="text-[11px] font-semibold text-[#6E655E] hover:text-[#1F1B18] disabled:opacity-50"
                   >
                     Forgot password?
                   </button>
                 </div>
               )}
-
-              {forgotNotice && (
-                <div className="rounded-xl bg-[#F4A922]/15 px-3.5 py-2.5 text-xs font-medium text-[#8C5604] ring-1 ring-[#F4A922]/30">
-                  Enter your registered email and use your account recovery option to reset your password.
-                </div>
-              )}
                 </>
+              )}
+
+              {infoMsg && (
+                <div className="rounded-xl bg-[#2F7D63]/12 px-3.5 py-2.5 text-xs font-medium text-[#1E5341] ring-1 ring-[#2F7D63]/20">
+                  {infoMsg}
+                </div>
               )}
 
               {error && (

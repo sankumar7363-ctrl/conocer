@@ -715,10 +715,19 @@ export default function App() {
         }))
       }
     })
-    const unsubscribe = authService.onAuthStateChange((session) => {
-      if (session?.user) {
-        setIsAuthenticated(true)
+    const unsubscribe = authService.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setIsAuthenticated(false)
+        setAccount(null)
+        return
       }
+      setIsAuthenticated(true)
+      setAccount((prev) => ({
+        ...prev,
+        email: session.user.email || prev?.email,
+        phone: session.user.phone || prev?.phone,
+        userId: session.user.id,
+      }))
     })
     return () => {
       active = false
