@@ -19,7 +19,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Publish to Hugging Face
-        uses: huggingface/spaces-actions
+        uses: huggingface/spaces-actions@v2\
         with:
           hf_token: ${{ secrets.HF_TOKEN }}
           path: ./dist
