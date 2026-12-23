@@ -18,11 +18,8 @@ import {
   Zap,
 } from 'lucide-react'
 import {
-  INITIAL_MATCHES,
-  INITIAL_TAPS,
   INITIAL_USER,
   MODES,
-  PROFILES,
   TAP_TYPES,
 } from './data/profiles'
 import NearbyGrid from './components/NearbyGrid'
@@ -47,7 +44,7 @@ import {
   requestUserLocation,
 } from './utils/location'
 
-const STORAGE_KEY = 'conocer_app_state_v2'
+const STORAGE_KEY = 'conocer_app_state_v3'
 
 const DEFAULT_FILTERS = {
   minAge: 21,
@@ -83,9 +80,9 @@ export default function App() {
   const [user, setUser] = useState(saved?.user || INITIAL_USER)
   const [swipes, setSwipes] = useState(saved?.swipes || {})
   const [history, setHistory] = useState([])
-  const [matches, setMatches] = useState(saved?.matches || INITIAL_MATCHES)
-  const [taps, setTaps] = useState(saved?.taps || INITIAL_TAPS)
-  const [favorites, setFavorites] = useState(saved?.favorites || ['p-camila'])
+  const [matches, setMatches] = useState(saved?.matches || [])
+  const [taps, setTaps] = useState(saved?.taps || [])
+  const [favorites, setFavorites] = useState(saved?.favorites || [])
   const [superWavesLeft, setSuperWavesLeft] = useState(
     typeof saved?.superWavesLeft === 'number' ? saved.superWavesLeft : 3,
   )
@@ -174,7 +171,7 @@ export default function App() {
     }
   }, [mode])
 
-  const isLiveUser = Boolean(dataService.isLive && account?.userId && !account?.isGuestDemo)
+  const isLiveUser = Boolean(dataService.isLive && account?.userId)
 
   // Fetch live profiles from Supabase (PostGIS when GPS enabled, mode query otherwise)
   useEffect(() => {
@@ -247,12 +244,8 @@ export default function App() {
     }
   }, [account?.userId, showToast])
 
-  // Live Supabase users see ONLY real database profiles (no fake/demo accounts)
-  const allProfiles = useMemo(() => {
-    if (isLiveUser) return remoteProfiles
-    const remoteIds = new Set(remoteProfiles.map((p) => p.id))
-    return [...remoteProfiles, ...PROFILES.filter((p) => !remoteIds.has(p.id))]
-  }, [isLiveUser, remoteProfiles])
+  // All profiles come strictly from Supabase
+  const allProfiles = remoteProfiles
 
   const modeProfiles = useMemo(
     () =>
@@ -434,7 +427,7 @@ export default function App() {
 
   const handleToggleFavorite = useCallback(
     (profileId) => {
-      const profile = PROFILES.find((p) => p.id === profileId)
+      const profile = allProfiles.find((p) => p.id === profileId)
       setFavorites((prev) => {
         const exists = prev.includes(profileId)
         showToast(
@@ -509,7 +502,7 @@ export default function App() {
 
   const handleUnblock = useCallback(
     (profileId) => {
-      const profile = PROFILES.find((p) => p.id === profileId)
+      const profile = allProfiles.find((p) => p.id === profileId)
       setBlockedIds((prev) => prev.filter((id) => id !== profileId))
       showToast(profile ? `Unblocked ${profile.name}` : 'Unblocked')
     },
@@ -517,8 +510,8 @@ export default function App() {
   )
 
   const blockedProfiles = useMemo(
-    () => PROFILES.filter((p) => blockedIds.includes(p.id)),
-    [blockedIds],
+    () => allProfiles.filter((p) => blockedIds.includes(p.id)),
+    [allProfiles, blockedIds],
   )
 
   const handleReport = useCallback(
@@ -678,33 +671,20 @@ export default function App() {
       setActiveMatchId(profileId)
     }
 
-    const profile = PROFILES.find((p) => p.id === profileId)
-    if (profile?.autoReplies?.length) {
-      setTypingId(profileId)
-      setTimeout(() => {
-        setTypingId((cur) => (cur === profileId ? null : cur))
-        setMatches((prev) =>
-          prev.map((m) => {
-            if (m.profileId !== profileId) return m
-            const replyIndex =
-              m.messages.filter((x) => x.sender === 'them').length %
-              profile.autoReplies.length
-            return {
-              ...m,
-              unread: activeMatchId !== profileId || tab !== 'chats',
-              messages: [
-                ...m.messages,
-                {
-                  id: `r-${Date.now()}`,
-                  sender: 'them',
-                  text: profile.autoReplies[replyIndex],
-                  timestamp: Date.now(),
-                },
-              ],
-            }
-          }),
-        )
-      }, 1250)
+    if (dataService.isLive && account?.userId) {
+      dataService
+        .sendMessage({
+          senderId: account.userId,
+          receiverId: profileId,
+          mode,
+          text,
+          imageUrl: extras.image || null,
+          spot: extras.spot || null,
+          callLog: extras.callLog || null,
+        })
+        .catch((err) => {
+          showToast(`Message failed: ${err?.message || 'check connection'}`)
+        })
     }
   }
 
@@ -766,45 +746,13 @@ export default function App() {
     [superWavesLeft, account?.userId, ensureThread, showToast],
   )
 
-  const handleResetDemo = () => {
-    setSwipes({})
-    setHistory([])
-    setMatches(INITIAL_MATCHES)
-    setTaps(INITIAL_TAPS)
-    setFavorites(['p-camila'])
-    setSuperWavesLeft(3)
-    setBlockedIds([])
-    setFilters(DEFAULT_FILTERS)
-    setQuickFilter('all')
-    setUser(INITIAL_USER)
-    setActiveMatchId(null)
-    showToast('Deck & preferences restored')
-  }
-
-  const clearMockRecords = useCallback(() => {
-    const isMockId = (id) =>
-      typeof id === 'string' && (id.startsWith('p-') || id.startsWith('f-') || id.startsWith('n-'))
-    setMatches((prev) => prev.filter((m) => !isMockId(m.profileId)))
-    setTaps((prev) => prev.filter((t) => !isMockId(t.profileId)))
-    setFavorites((prev) => prev.filter((id) => !isMockId(id)))
-    setBlockedIds((prev) => prev.filter((id) => !isMockId(id)))
-    setSwipes((prev) => {
-      const next = {}
-      Object.entries(prev).forEach(([k, v]) => {
-        if (!isMockId(k)) next[k] = v
-      })
-      return next
-    })
-  }, [])
-
   const handleAuthSuccess = async ({
     type,
     account: nextAccount,
     profileUpdates,
     mode: nextMode,
   }) => {
-    const cleanAccount = { ...nextAccount, isGuestDemo: false }
-    setAccount(cleanAccount)
+    setAccount(nextAccount)
     const targetMode = nextMode || mode
     if (nextMode) setMode(nextMode)
 
@@ -814,12 +762,11 @@ export default function App() {
       setUser(baseUser)
     }
 
-    if (dataService.isLive && cleanAccount.userId) {
-      clearMockRecords()
+    if (dataService.isLive && nextAccount.userId) {
       setActiveMatchId(null)
       try {
         if (type === 'login') {
-          const existing = await dataService.fetchMyProfile(cleanAccount.userId)
+          const existing = await dataService.fetchMyProfile(nextAccount.userId)
           if (existing) {
             setUser((prev) => ({
               ...prev,
@@ -830,13 +777,13 @@ export default function App() {
               hideFromContacts: Boolean(existing.hide_from_contacts),
             }))
           } else {
-            await dataService.upsertProfile(cleanAccount.userId, baseUser, {
+            await dataService.upsertProfile(nextAccount.userId, baseUser, {
               mode: targetMode,
               location: userLocation,
             })
           }
         } else {
-          await dataService.upsertProfile(cleanAccount.userId, baseUser, {
+          await dataService.upsertProfile(nextAccount.userId, baseUser, {
             mode: targetMode,
             location: userLocation,
           })
@@ -851,27 +798,15 @@ export default function App() {
     showToast(type === 'signup' ? `Welcome to Conocer, ${profileUpdates?.name || 'friend'}!` : 'Signed in')
   }
 
-  const handleDemoContinue = () => {
-    setAccount({ isGuestDemo: true, userId: null })
-    setMatches((prev) => (prev.length === 0 ? INITIAL_MATCHES : prev))
-    setTaps((prev) => (prev.length === 0 ? INITIAL_TAPS : prev))
-    setIsAuthenticated(true)
-    setTab('discover')
-    showToast('Welcome, Rohan!')
-  }
-
   useEffect(() => {
     if (!authService.isLive) return undefined
     let active = true
     const syncSessionUser = async (sessionUser) => {
-      clearMockRecords()
       setIsAuthenticated(true)
       setAccount((prev) => ({
         ...prev,
         email: sessionUser.email || prev?.email,
-        phone: sessionUser.phone || prev?.phone,
         userId: sessionUser.id,
-        isGuestDemo: false,
       }))
       try {
         const existing = await dataService.fetchMyProfile(sessionUser.id)
@@ -892,7 +827,7 @@ export default function App() {
             {
               ...user,
               name: meta.name || user.name || 'Member',
-              age: meta.age || user.age || 25,
+              age: meta.age || user.age || 24,
               city: meta.city || user.city || '',
             },
             { mode, location: userLocation },
@@ -924,7 +859,7 @@ export default function App() {
       unsubscribe()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clearMockRecords])
+  }, [])
 
   const handleLogout = () => {
     authService.signOut().catch(() => {})
@@ -955,7 +890,6 @@ export default function App() {
         <AuthPage
           savedAccount={account}
           onAuthSuccess={handleAuthSuccess}
-          onDemoContinue={handleDemoContinue}
           onOpenLegal={(tabName) => setLegalModal({ open: true, tab: tabName })}
         />
         <LegalModal
@@ -1465,7 +1399,6 @@ export default function App() {
                   onShareApp={handleShareApp}
                   onShareProfile={() => handleShareProfile(user)}
                   onOpenLegal={(tabName) => setLegalModal({ open: true, tab: tabName })}
-                  onResetDemo={handleResetDemo}
                   onLogout={handleLogout}
                 />
               </motion.div>

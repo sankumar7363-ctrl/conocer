@@ -10,7 +10,6 @@ import {
   MapPin,
   MessageCircle,
   Radio,
-  RotateCcw,
   Share2,
   Shield,
   Sparkles,
@@ -41,7 +40,6 @@ export default function ProfileView({
   onShareApp,
   onShareProfile,
   onOpenLegal,
-  onResetDemo,
   onLogout,
 }) {
   const [savedToast, setSavedToast] = useState(false)
@@ -127,14 +125,6 @@ export default function ProfileView({
                 Share app
               </button>
             )}
-            <button
-              type="button"
-              onClick={onResetDemo}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-semibold text-[#6E655E] ring-1 ring-black/8 transition hover:text-[#1F1B18]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset deck
-            </button>
             {onLogout && (
               <button
                 type="button"

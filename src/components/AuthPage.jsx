@@ -9,7 +9,6 @@ import {
   Lock,
   Mail,
   MapPin,
-  Phone,
   ShieldCheck,
   Sparkles,
   User,
@@ -29,28 +28,16 @@ const MODE_OPTIONS = [
   { id: 'network', label: 'Network', icon: Briefcase },
 ]
 
-export default function AuthPage({
-  savedAccount,
-  onAuthSuccess,
-  onDemoContinue,
-  onOpenLegal,
-}) {
+export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
   const [view, setView] = useState('login')
-  const [authMethod, setAuthMethod] = useState('email') // 'email' | 'phone'
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [infoMsg, setInfoMsg] = useState('')
   const [loading, setLoading] = useState(false)
 
-  // Phone OTP fields
-  const [phone, setPhone] = useState('+91')
-  const [otpSent, setOtpSent] = useState(false)
-  const [otpCode, setOtpCode] = useState('')
-  const [otpNotice, setOtpNotice] = useState('')
-
   const [name, setName] = useState('')
   const [age, setAge] = useState('25')
-  const [city, setCity] = useState('Indiranagar, Bengaluru')
+  const [city, setCity] = useState('')
   const [selectedMode, setSelectedMode] = useState('date')
   const [gender, setGender] = useState('Prefer not to say')
   const [pronouns, setPronouns] = useState('they/them')
@@ -59,18 +46,13 @@ export default function AuthPage({
   const [password, setPassword] = useState('')
 
   const activeMode = MODES[selectedMode]
+  const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)
 
   const switchView = (next) => {
     setView(next)
     setError('')
     setInfoMsg('')
-    setOtpNotice('')
-    setOtpSent(false)
-    setOtpCode('')
   }
-
-  const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)
-  const isValidPhone = (val) => /^\+[1-9]\d{9,14}$/.test(val)
 
   const handleForgotPassword = async () => {
     setError('')
@@ -91,86 +73,10 @@ export default function AuthPage({
     }
   }
 
-  const handleSendOtp = async () => {
-    setError('')
-    setInfoMsg('')
-    setOtpNotice('')
-    const cleaned = phone.trim().replace(/[\s\-()]/g, '')
-    if (!isValidPhone(cleaned)) {
-      setError('Enter a valid phone number with country code (e.g. +919876543210).')
-      return
-    }
-    setLoading(true)
-    try {
-      const res = await authService.sendPhoneOtp(cleaned, { isSignup: view === 'signup' })
-      setOtpSent(true)
-      setOtpNotice(
-        res.demo
-          ? 'Enter your 6-digit verification code to continue.'
-          : `OTP sent to ${cleaned}. Check your SMS inbox.`,
-      )
-    } catch (err) {
-      setOtpSent(false)
-      setError(err.message || 'Could not send OTP.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     setInfoMsg('')
-
-    // Phone OTP flow
-    if (authMethod === 'phone') {
-      if (!otpSent) {
-        await handleSendOtp()
-        return
-      }
-      const cleaned = phone.trim().replace(/[\s\-()]/g, '')
-      const cleanOtp = otpCode.trim()
-      if (!/^\d{6}$/.test(cleanOtp)) {
-        setError('Please enter the 6-digit OTP code.')
-        return
-      }
-      if (view === 'signup') {
-        if (!name.trim()) {
-          setError('Please enter your first name.')
-          return
-        }
-        const parsedAge = Number(age)
-        if (!parsedAge || parsedAge < 18 || parsedAge > 99) {
-          setError('You must be 18 or older to join Conocer.')
-          return
-        }
-      }
-      setLoading(true)
-      try {
-        const res = await authService.verifyPhoneOtp({ phone: cleaned, token: cleanOtp })
-        onAuthSuccess({
-          type: view === 'signup' ? 'signup' : 'login',
-          account: { phone: cleaned, userId: res.data?.user?.id || null },
-          profileUpdates:
-            view === 'signup'
-              ? {
-                  name: name.trim(),
-                  age: Number(age),
-                  city: city.trim() || 'Indiranagar, Bengaluru',
-                  gender,
-                  pronouns,
-                  orientation,
-                }
-              : undefined,
-          mode: selectedMode,
-        })
-      } catch (err) {
-        setError(err.message || 'Invalid OTP code.')
-      } finally {
-        setLoading(false)
-      }
-      return
-    }
 
     const cleanEmail = email.trim().toLowerCase()
     if (!isValidEmail(cleanEmail)) {
@@ -200,7 +106,7 @@ export default function AuthPage({
           metadata: {
             name: name.trim(),
             age: parsedAge,
-            city: city.trim() || 'Indiranagar, Bengaluru',
+            city: city.trim(),
           },
         })
         if (res.needsEmailConfirm) {
@@ -211,14 +117,13 @@ export default function AuthPage({
           setPassword('')
           return
         }
-        // Never persist plaintext passwords in client storage
         onAuthSuccess({
           type: 'signup',
           account: { email: cleanEmail, userId: res.data?.user?.id || null },
           profileUpdates: {
             name: name.trim(),
             age: parsedAge,
-            city: city.trim() || 'Indiranagar, Bengaluru',
+            city: city.trim(),
             gender,
             pronouns,
             orientation,
@@ -228,15 +133,7 @@ export default function AuthPage({
         return
       }
 
-      if (!authService.isLive) {
-        if (!savedAccount?.email || savedAccount.email !== cleanEmail) {
-          setError('No account found with this email. Please create an account first.')
-          return
-        }
-      }
-
       const res = await authService.signInWithEmail({ email: cleanEmail, password })
-      // Never persist plaintext passwords in client storage
       onAuthSuccess({
         type: 'login',
         account: { email: cleanEmail, userId: res.data?.user?.id || null },
@@ -318,7 +215,7 @@ export default function AuthPage({
           </div>
         </div>
 
-        {/* Right Auth Form */}
+        {/* Right Email Auth Form */}
         <div className="flex flex-col justify-center p-6 sm:p-8">
           <div className="mb-6 flex items-center justify-between lg:hidden">
             <div className="flex items-center gap-2.5">
@@ -382,90 +279,13 @@ export default function AuthPage({
                   {view === 'login' ? 'Welcome back' : 'Join Conocer'}
                 </h2>
                 <p className="mt-1 text-xs text-[#6E655E]">
-                  {authMethod === 'phone'
-                    ? 'Sign in quickly with your mobile number via SMS OTP.'
-                    : view === 'login'
-                      ? 'Sign in to check your nearby grid, taps, and messages.'
-                      : 'Set up your profile in seconds—optional identity & pronouns.'}
+                  {view === 'login'
+                    ? 'Sign in with your email to check your nearby grid and messages.'
+                    : 'Create your account with email—optional identity & pronouns.'}
                 </p>
               </div>
 
-              {/* Email vs Phone OTP Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#FAF6F0] p-1 ring-1 ring-black/6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMethod('email')
-                    setError('')
-                    setOtpNotice('')
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-bold transition ${
-                    authMethod === 'email' ? 'bg-white text-[#1F1B18] shadow-xs' : 'text-[#6E655E]'
-                  }`}
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMethod('phone')
-                    setError('')
-                    setInfoMsg('')
-                    setOtpSent(false)
-                    setOtpCode('')
-                    setOtpNotice('')
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-bold transition ${
-                    authMethod === 'phone' ? 'bg-white text-[#1F1B18] shadow-xs' : 'text-[#6E655E]'
-                  }`}
-                >
-                  <Phone className="h-3.5 w-3.5" />
-                  Phone OTP
-                </button>
-              </div>
-
-              {authMethod === 'phone' ? (
-                <div className="space-y-3">
-                  <label className="relative block">
-                    <Phone className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9A9189]" />
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value)
-                        if (otpSent) {
-                          setOtpSent(false)
-                          setOtpCode('')
-                          setOtpNotice('')
-                        }
-                      }}
-                      placeholder="+91 98765 43210"
-                      className="w-full rounded-2xl bg-[#FAF6F0] py-2.5 pr-3 pl-10 text-sm text-[#1F1B18] ring-1 ring-black/8 placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
-                    />
-                  </label>
-
-                  {otpSent && (
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="Enter 6-digit OTP"
-                      className="w-full rounded-2xl bg-[#FAF6F0] px-4 py-2.5 text-center font-mono text-sm font-bold tracking-[0.35em] text-[#1F1B18] ring-1 ring-black/8 placeholder:tracking-normal placeholder:font-sans placeholder:font-normal placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
-                    />
-                  )}
-
-                  {otpNotice && (
-                    <div className="rounded-xl bg-[#2F7D63]/12 px-3.5 py-2.5 text-xs font-medium text-[#1E5341] ring-1 ring-[#2F7D63]/20">
-                      {otpNotice}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {view === 'signup' && (
+              {view === 'signup' && (
                 <>
                   <div className="grid grid-cols-[1fr_84px] gap-2.5">
                     <label className="relative block">
@@ -501,7 +321,6 @@ export default function AuthPage({
                     />
                   </label>
 
-                  {/* Optional Inclusive Identity & Orientation */}
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <select
                       value={gender}
@@ -626,8 +445,6 @@ export default function AuthPage({
                   </button>
                 </div>
               )}
-                </>
-              )}
 
               {infoMsg && (
                 <div className="rounded-xl bg-[#2F7D63]/12 px-3.5 py-2.5 text-xs font-medium text-[#1E5341] ring-1 ring-[#2F7D63]/20">
@@ -647,36 +464,13 @@ export default function AuthPage({
                 className="flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold shadow-md transition hover:opacity-95 active:scale-[0.99] disabled:opacity-50"
                 style={{ backgroundColor: activeMode.accentDeep, color: activeMode.accentInk }}
               >
-                {loading
-                  ? 'Please wait…'
-                  : authMethod === 'phone'
-                    ? otpSent
-                      ? 'Verify OTP & Sign In'
-                      : 'Send OTP Code'
-                    : view === 'login'
-                      ? 'Log In'
-                      : 'Create Account'}
+                {loading ? 'Please wait…' : view === 'login' ? 'Log In' : 'Create Account'}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </motion.form>
           </AnimatePresence>
 
-          <div className="my-5 flex items-center gap-3 text-[10px] font-bold tracking-widest text-[#9A9189] uppercase">
-            <span className="h-px flex-1 bg-black/8" />
-            or
-            <span className="h-px flex-1 bg-black/8" />
-          </div>
-
-          <button
-            type="button"
-            onClick={onDemoContinue}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FAF6F0] py-3 text-xs font-bold text-[#1F1B18] ring-1 ring-black/10 transition hover:bg-[#F3EDE2]"
-          >
-            <Sparkles className="h-4 w-4 text-[#DC8E0A]" />
-            Continue as Demo (Rohan)
-          </button>
-
-          <p className="mt-4 text-center text-[11px] text-[#8B8179]">
+          <p className="mt-5 text-center text-[11px] text-[#8B8179]">
             By continuing, you agree to our{' '}
             <button
               type="button"
