@@ -47,9 +47,10 @@ import {
 const STORAGE_KEY = 'conocer_app_state_v3'
 
 const DEFAULT_FILTERS = {
-  minAge: 21,
-  maxAge: 36,
-  maxDistance: 15,
+  minAge: 18,
+  maxAge: 60,
+  maxDistance: 500,
+  worldwide: true,
   verifiedOnly: false,
   onlineOnly: false,
   showMe: ['everyone'],
@@ -141,13 +142,14 @@ export default function App() {
   }, [])
 
   const normalizeRemoteProfile = useCallback((row) => {
-    const meters = Math.max(0, Math.round(Number(row.distance_meters) || 0))
+    const hasDistance = row.distance_meters !== undefined && row.distance_meters !== null
+    const meters = hasDistance ? Math.max(0, Math.round(Number(row.distance_meters))) : null
     return {
       id: row.id,
       mode: row.mode || mode,
       name: row.name || 'Member',
-      age: row.age || 25,
-      city: row.city || 'Nearby',
+      age: row.age || 24,
+      city: row.city || 'Worldwide',
       role: row.role || 'Conocer Member',
       company: row.company || '',
       bio: row.bio || '',
@@ -165,22 +167,25 @@ export default function App() {
       online: Boolean(row.online),
       isFresh: true,
       lastActive: row.online ? 'Online now' : 'Recently active',
+      lat: typeof row.lat === 'number' ? row.lat : null,
+      lng: typeof row.lng === 'number' ? row.lng : null,
       distanceMeters: meters,
-      distanceKm: Number((meters / 1000).toFixed(2)),
+      distanceKm: meters != null ? Number((meters / 1000).toFixed(2)) : null,
       fallbackGradient: 'from-amber-400 via-orange-400 to-rose-400',
     }
   }, [mode])
 
   const isLiveUser = Boolean(dataService.isLive && account?.userId)
 
-  // Fetch live profiles from Supabase (PostGIS when GPS enabled, mode query otherwise)
+  // Fetch live profiles from Supabase (worldwide by default; PostGIS radius when limited)
   useEffect(() => {
     if (!isLiveUser || !isAuthenticated) return undefined
     let active = true
     const loadProfiles = async () => {
       try {
         let rows = null
-        if (userLocation?.source === 'gps') {
+        const useWorldwide = filters.worldwide ?? true
+        if (!useWorldwide && userLocation?.source === 'gps') {
           rows = await dataService.fetchNearbyProfilesGeo({
             mode,
             userLat: userLocation.lat,
@@ -216,6 +221,7 @@ export default function App() {
     userLocation.source,
     userLocation.lat,
     userLocation.lng,
+    filters.worldwide,
     filters.maxDistance,
     filters.minAge,
     filters.maxAge,
@@ -271,7 +277,11 @@ export default function App() {
           }
           return p
         })
-        .sort((a, b) => a.distanceMeters - b.distanceMeters),
+        .sort((a, b) => {
+          const da = a.distanceMeters == null ? Number.MAX_SAFE_INTEGER : a.distanceMeters
+          const db = b.distanceMeters == null ? Number.MAX_SAFE_INTEGER : b.distanceMeters
+          return da - db
+        }),
     [allProfiles, mode, blockedIds, userLocation],
   )
 
@@ -323,7 +333,10 @@ export default function App() {
     () =>
       modeProfiles.filter((p) => {
         if (p.age < filters.minAge || p.age > filters.maxAge) return false
-        if (p.distanceKm > filters.maxDistance) return false
+        const useWorldwide = filters.worldwide ?? true
+        if (!useWorldwide && typeof p.distanceKm === 'number' && p.distanceKm > filters.maxDistance) {
+          return false
+        }
         if (filters.verifiedOnly && !p.verified) return false
         if (filters.onlineOnly && !p.online) return false
         const showMe = filters.showMe || ['everyone']
@@ -361,9 +374,10 @@ export default function App() {
     if (filters.verifiedOnly) n++
     if (filters.onlineOnly) n++
     if ((filters.showMe || ['everyone']).length > 0 && !(filters.showMe || ['everyone']).includes('everyone')) n++
+    if (!(filters.worldwide ?? true)) n++
     n += (filters.orientations || []).length
     n += (filters.relationshipStyles || []).length
-    if (filters.maxDistance !== DEFAULT_FILTERS.maxDistance) n++
+    if (!(filters.worldwide ?? true) && filters.maxDistance !== DEFAULT_FILTERS.maxDistance) n++
     if (filters.minAge !== DEFAULT_FILTERS.minAge || filters.maxAge !== DEFAULT_FILTERS.maxAge) n++
     n += filters.interests.length
     return n

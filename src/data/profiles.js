@@ -169,6 +169,9 @@ export const INITIAL_USER = {
 }
 
 export function formatDistance(distanceMeters, distanceKm, hideExact = false) {
+  if (distanceMeters == null && distanceKm == null) {
+    return 'Global'
+  }
   if (hideExact) {
     if (
       (typeof distanceMeters === 'number' && distanceMeters < 1000) ||
@@ -176,7 +179,7 @@ export function formatDistance(distanceMeters, distanceKm, hideExact = false) {
     ) {
       return 'Nearby'
     }
-    return 'In your area'
+    return 'Worldwide'
   }
   if (typeof distanceMeters === 'number' && distanceMeters < 1000) {
     return `${distanceMeters} m`

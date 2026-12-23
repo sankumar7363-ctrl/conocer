@@ -103,6 +103,14 @@ create index if not exists idx_taps_receiver
   on public.taps (to_user, created_at desc);
 
 -- =====================================================================
+-- Grants for authenticated users (required on Supabase Postgres)
+-- =====================================================================
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on function public.get_nearby_profiles to authenticated;
+
+-- =====================================================================
 -- Row Level Security (RLS)
 -- =====================================================================
 alter table public.profiles enable row level security;

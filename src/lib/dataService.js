@@ -69,7 +69,7 @@ export const dataService = {
       .select('*')
       .eq('mode', mode)
       .order('last_active', { ascending: false })
-      .limit(60)
+      .limit(200)
     if (error) throw error
     return data
   },

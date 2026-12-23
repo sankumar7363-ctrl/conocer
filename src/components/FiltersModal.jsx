@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { BadgeCheck, SlidersHorizontal, X } from 'lucide-react'
+import { BadgeCheck, Globe, SlidersHorizontal, X } from 'lucide-react'
 import {
   ALL_INTERESTS,
   ORIENTATION_OPTIONS,
@@ -215,18 +215,46 @@ export default function FiltersModal({
                 </span>
               </button>
 
+              {/* Worldwide discovery toggle */}
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({ ...filters, worldwide: !(filters.worldwide ?? true) })
+                }
+                className="flex w-full items-center justify-between rounded-2xl bg-white p-3.5 ring-1 ring-black/6 transition hover:ring-black/15"
+              >
+                <span className="flex items-center gap-2 text-sm font-bold text-[#1F1B18]">
+                  <Globe className="h-4.5 w-4.5" style={{ color: modeConfig.textAccent }} />
+                  Worldwide (no distance limit)
+                </span>
+                <span
+                  className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${
+                    (filters.worldwide ?? true) ? 'justify-end' : 'justify-start bg-black/15'
+                  }`}
+                  style={
+                    (filters.worldwide ?? true)
+                      ? { backgroundColor: modeConfig.accentDeep }
+                      : undefined
+                  }
+                >
+                  <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
+                </span>
+              </button>
+
               {/* Max distance */}
-              <div>
+              <div className={(filters.worldwide ?? true) ? 'opacity-45' : ''}>
                 <div className="mb-2 flex items-center justify-between text-sm">
                   <span className="font-bold text-[#1F1B18]">Maximum distance</span>
                   <span className="font-extrabold" style={{ color: modeConfig.textAccent }}>
-                    {filters.maxDistance} km
+                    {(filters.worldwide ?? true) ? 'Worldwide' : `${filters.maxDistance} km`}
                   </span>
                 </div>
                 <input
                   type="range"
-                  min={1}
-                  max={25}
+                  min={5}
+                  max={500}
+                  step={5}
+                  disabled={filters.worldwide ?? true}
                   value={filters.maxDistance}
                   onChange={(e) => onChange({ ...filters, maxDistance: Number(e.target.value) })}
                   className="w-full"
