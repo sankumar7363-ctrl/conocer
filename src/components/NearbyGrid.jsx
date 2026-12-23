@@ -4,6 +4,7 @@ import {
   Flame,
   LocateFixed,
   MapPin,
+  RefreshCw,
   Sparkles,
   Star,
   Zap,
@@ -28,10 +29,12 @@ export default function NearbyGrid({
   hideExactDistance = false,
   userLocation,
   locating = false,
+  refreshing = false,
   isLiveUser = false,
   modeConfig,
   onQuickFilterChange,
   onEnableLocation,
+  onRefreshProfiles,
   onShareApp,
   onOpenProfile,
   onQuickTap,
@@ -74,25 +77,38 @@ export default function NearbyGrid({
           )
         })}
 
-        {onEnableLocation && (
-          <button
-            type="button"
-            onClick={onEnableLocation}
-            disabled={locating}
-            className={`ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
-              userLocation?.source === 'gps'
-                ? 'bg-[#2F7D63]/14 text-[#2F7D63] ring-1 ring-[#2F7D63]/25'
-                : 'bg-white text-[#4A423B] ring-1 ring-black/8 hover:bg-[#F3EDE2]'
-            }`}
-          >
-            <LocateFixed className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
-            {locating
-              ? 'Locating…'
-              : userLocation?.source === 'gps'
-                ? `GPS Active · ${profiles.length}`
-                : 'Use Live GPS'}
-          </button>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {onRefreshProfiles && (
+            <button
+              type="button"
+              onClick={onRefreshProfiles}
+              disabled={refreshing}
+              aria-label="Refresh profiles"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4A423B] ring-1 ring-black/8 transition hover:bg-[#F3EDE2] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          {onEnableLocation && (
+            <button
+              type="button"
+              onClick={onEnableLocation}
+              disabled={locating}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                userLocation?.source === 'gps'
+                  ? 'bg-[#2F7D63]/14 text-[#2F7D63] ring-1 ring-[#2F7D63]/25'
+                  : 'bg-white text-[#4A423B] ring-1 ring-black/8 hover:bg-[#F3EDE2]'
+              }`}
+            >
+              <LocateFixed className={`h-3.5 w-3.5 ${locating ? 'animate-spin' : ''}`} />
+              {locating
+                ? 'Locating…'
+                : userLocation?.source === 'gps'
+                  ? `GPS Active · ${profiles.length}`
+                  : 'Use Live GPS'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Dense warm photo tile grid */}

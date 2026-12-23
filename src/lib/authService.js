@@ -13,8 +13,11 @@ function mapAuthError(error) {
   if (lower.includes('already registered') || lower.includes('user already exists')) {
     return 'An account with this email already exists. Please log in instead.'
   }
-  if (lower.includes('rate limit') || lower.includes('over_email_send_rate_limit')) {
-    return 'Too many attempts. Please wait a minute before trying again.'
+  if (lower.includes('over_email_send_rate_limit')) {
+    return 'Email limit reached (Supabase free tier allows only a few emails per hour). Please wait or add custom SMTP in Supabase Auth settings.'
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Too many attempts. Please wait a few minutes before trying again.'
   }
   if (lower.includes('user not found')) {
     return 'No account found with this email. Please create an account first.'
@@ -83,6 +86,17 @@ export const authService = {
     })
     if (error) throw new Error(mapAuthError(error))
     return true
+  },
+
+  async updatePassword(newPassword) {
+    if (!supabase) {
+      throw new Error('Authentication service is not configured yet.')
+    }
+    const { data, error } = await supabase.auth.updateUser({
+      password: newPassword,
+    })
+    if (error) throw new Error(mapAuthError(error))
+    return data
   },
 
   async signOut() {

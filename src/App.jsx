@@ -74,6 +74,7 @@ export default function App() {
 
   const [mode, setMode] = useState(saved?.mode || 'date')
   const [isAuthenticated, setIsAuthenticated] = useState(saved?.isAuthenticated ?? false)
+  const [recoveryMode, setRecoveryMode] = useState(false)
   const [account, setAccount] = useState(saved?.account || null)
   const [tab, setTab] = useState('discover') // 'discover' | 'taps' | 'chats' | 'profile'
   const [discoverView, setDiscoverView] = useState(saved?.discoverView || 'grid') // 'grid' | 'swipe'
@@ -88,7 +89,15 @@ export default function App() {
     typeof saved?.superWavesLeft === 'number' ? saved.superWavesLeft : 3,
   )
   const [blockedIds, setBlockedIds] = useState(saved?.blockedIds || [])
-  const [filters, setFilters] = useState(saved?.filters || DEFAULT_FILTERS)
+  const [filters, setFilters] = useState(() => ({
+    ...DEFAULT_FILTERS,
+    ...(saved?.filters || {}),
+    worldwide: saved?.filters?.worldwide ?? true,
+    minAge: Math.min(18, saved?.filters?.minAge ?? 18),
+    maxAge: Math.max(60, saved?.filters?.maxAge ?? 60),
+  }))
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [activeMatchId, setActiveMatchId] = useState(null)
   const [selectedProfile, setSelectedProfile] = useState(null)
   const [matchModalProfile, setMatchModalProfile] = useState(null)
@@ -177,11 +186,12 @@ export default function App() {
 
   const isLiveUser = Boolean(dataService.isLive && account?.userId)
 
-  // Fetch live profiles from Supabase (worldwide by default; PostGIS radius when limited)
+  // Fetch ALL visible live profiles from Supabase (worldwide by default; PostGIS radius when limited)
   useEffect(() => {
     if (!isLiveUser || !isAuthenticated) return undefined
     let active = true
     const loadProfiles = async () => {
+      setRefreshing(true)
       try {
         let rows = null
         const useWorldwide = filters.worldwide ?? true
@@ -195,7 +205,7 @@ export default function App() {
             maxAge: filters.maxAge,
           })
         } else {
-          rows = await dataService.fetchNearbyProfiles(mode)
+          rows = await dataService.fetchNearbyProfiles()
         }
         if (!active || !Array.isArray(rows)) return
         setRemoteProfiles(
@@ -205,13 +215,19 @@ export default function App() {
         )
       } catch (err) {
         if (active) {
-          console.warn('Live profiles fetch failed:', err?.message || err)
+          showToast(`Could not load profiles: ${err?.message || 'check database permissions'}`)
         }
+      } finally {
+        if (active) setRefreshing(false)
       }
     }
     loadProfiles()
+    const unsub = dataService.subscribeProfiles(() => {
+      if (active) loadProfiles()
+    })
     return () => {
       active = false
+      unsub()
     }
   }, [
     isLiveUser,
@@ -225,6 +241,8 @@ export default function App() {
     filters.maxDistance,
     filters.minAge,
     filters.maxAge,
+    refreshTick,
+    showToast,
     normalizeRemoteProfile,
   ])
 
@@ -256,7 +274,7 @@ export default function App() {
   const modeProfiles = useMemo(
     () =>
       allProfiles
-        .filter((p) => p.mode === mode && !blockedIds.includes(p.id))
+        .filter((p) => !blockedIds.includes(p.id))
         .map((p) => {
           if (
             typeof p.lat === 'number' &&
@@ -860,6 +878,11 @@ export default function App() {
       }
     })
     const unsubscribe = authService.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true)
+        setIsAuthenticated(false)
+        return
+      }
       if (event === 'SIGNED_OUT' || !session?.user) {
         setIsAuthenticated(false)
         setAccount(null)
@@ -898,12 +921,14 @@ export default function App() {
     network: Briefcase,
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || recoveryMode) {
     return (
       <>
         <AuthPage
           savedAccount={account}
+          recoveryMode={recoveryMode}
           onAuthSuccess={handleAuthSuccess}
+          onRecoveryComplete={() => setRecoveryMode(false)}
           onOpenLegal={(tabName) => setLegalModal({ open: true, tab: tabName })}
         />
         <LegalModal
@@ -1214,9 +1239,11 @@ export default function App() {
                   hideExactDistance={Boolean(user.hideExactDistance)}
                   userLocation={userLocation}
                   locating={locating}
+                  refreshing={refreshing}
                   modeConfig={modeConfig}
                   onQuickFilterChange={setQuickFilter}
                   onEnableLocation={handleEnableLocation}
+                  onRefreshProfiles={() => setRefreshTick((n) => n + 1)}
                   onShareApp={handleShareApp}
                   isLiveUser={isLiveUser}
                   onOpenProfile={setSelectedProfile}

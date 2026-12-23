@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowRight,
@@ -28,12 +28,19 @@ const MODE_OPTIONS = [
   { id: 'network', label: 'Network', icon: Briefcase },
 ]
 
-export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
-  const [view, setView] = useState('login')
+export default function AuthPage({
+  savedAccount,
+  recoveryMode = false,
+  onAuthSuccess,
+  onRecoveryComplete,
+  onOpenLegal,
+}) {
+  const [view, setView] = useState(recoveryMode ? 'recovery' : 'login')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [infoMsg, setInfoMsg] = useState('')
   const [loading, setLoading] = useState(false)
+  const [resetCooldown, setResetCooldown] = useState(0)
 
   const [name, setName] = useState('')
   const [age, setAge] = useState('25')
@@ -45,6 +52,16 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
   const [email, setEmail] = useState(savedAccount?.email || '')
   const [password, setPassword] = useState('')
 
+  useEffect(() => {
+    if (recoveryMode) setView('recovery')
+  }, [recoveryMode])
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return undefined
+    const t = setTimeout(() => setResetCooldown((c) => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [resetCooldown])
+
   const activeMode = MODES[selectedMode]
   const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)
 
@@ -55,6 +72,7 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
   }
 
   const handleForgotPassword = async () => {
+    if (resetCooldown > 0) return
     setError('')
     setInfoMsg('')
     const cleanEmail = email.trim().toLowerCase()
@@ -65,7 +83,10 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
     setLoading(true)
     try {
       await authService.resetPassword(cleanEmail)
-      setInfoMsg(`Password reset link sent to ${cleanEmail}. Check your inbox and spam folder.`)
+      setResetCooldown(60)
+      setInfoMsg(
+        `Reset link requested for ${cleanEmail}. Check your Inbox and Spam/Promotions folder.`,
+      )
     } catch (err) {
       setError(err.message || 'Could not send reset email.')
     } finally {
@@ -77,6 +98,26 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
     e.preventDefault()
     setError('')
     setInfoMsg('')
+
+    if (view === 'recovery') {
+      if (password.length < 6) {
+        setError('New password must be at least 6 characters.')
+        return
+      }
+      setLoading(true)
+      try {
+        await authService.updatePassword(password)
+        setPassword('')
+        setView('login')
+        setInfoMsg('Password updated! You can now log in with your new password.')
+        onRecoveryComplete?.()
+      } catch (err) {
+        setError(err.message || 'Could not update password.')
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
 
     const cleanEmail = email.trim().toLowerCase()
     if (!isValidEmail(cleanEmail)) {
@@ -276,12 +317,18 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
             >
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-tight text-[#1F1B18]">
-                  {view === 'login' ? 'Welcome back' : 'Join Conocer'}
+                  {view === 'recovery'
+                    ? 'Set a new password'
+                    : view === 'login'
+                      ? 'Welcome back'
+                      : 'Join Conocer'}
                 </h2>
                 <p className="mt-1 text-xs text-[#6E655E]">
-                  {view === 'login'
-                    ? 'Sign in with your email to check your nearby grid and messages.'
-                    : 'Create your account with email—optional identity & pronouns.'}
+                  {view === 'recovery'
+                    ? 'Choose a strong new password for your Conocer account.'
+                    : view === 'login'
+                      ? 'Sign in with your email to check your nearby grid and messages.'
+                      : 'Create your account with email—optional identity & pronouns.'}
                 </p>
               </div>
 
@@ -401,17 +448,19 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
                 </>
               )}
 
-              <label className="relative block">
-                <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9A9189]" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email address"
-                  autoComplete="email"
-                  className="w-full rounded-2xl bg-[#FAF6F0] py-2.5 pr-3 pl-10 text-sm text-[#1F1B18] ring-1 ring-black/8 placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
-                />
-              </label>
+              {view !== 'recovery' && (
+                <label className="relative block">
+                  <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9A9189]" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email address"
+                    autoComplete="email"
+                    className="w-full rounded-2xl bg-[#FAF6F0] py-2.5 pr-3 pl-10 text-sm text-[#1F1B18] ring-1 ring-black/8 placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
+                  />
+                </label>
+              )}
 
               <label className="relative block">
                 <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9A9189]" />
@@ -438,10 +487,10 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
                   <button
                     type="button"
                     onClick={handleForgotPassword}
-                    disabled={loading}
+                    disabled={loading || resetCooldown > 0}
                     className="text-[11px] font-semibold text-[#6E655E] hover:text-[#1F1B18] disabled:opacity-50"
                   >
-                    Forgot password?
+                    {resetCooldown > 0 ? `Resend in ${resetCooldown}s` : 'Forgot password?'}
                   </button>
                 </div>
               )}
@@ -464,7 +513,13 @@ export default function AuthPage({ savedAccount, onAuthSuccess, onOpenLegal }) {
                 className="flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-bold shadow-md transition hover:opacity-95 active:scale-[0.99] disabled:opacity-50"
                 style={{ backgroundColor: activeMode.accentDeep, color: activeMode.accentInk }}
               >
-                {loading ? 'Please wait…' : view === 'login' ? 'Log In' : 'Create Account'}
+                {loading
+                  ? 'Please wait…'
+                  : view === 'recovery'
+                    ? 'Save New Password'
+                    : view === 'login'
+                      ? 'Log In'
+                      : 'Create Account'}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </motion.form>

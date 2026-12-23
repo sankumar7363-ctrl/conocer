@@ -62,16 +62,30 @@ export const dataService = {
     return data
   },
 
-  async fetchNearbyProfiles(mode) {
+  async fetchNearbyProfiles() {
     if (!supabase) return null
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
-      .eq('mode', mode)
       .order('last_active', { ascending: false })
       .limit(200)
     if (error) throw error
     return data
+  },
+
+  subscribeProfiles(onChange) {
+    if (!supabase) return () => {}
+    const channel = supabase
+      .channel('public:profiles')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => onChange(),
+      )
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
   },
 
   async updateLocation(userId, lat, lng) {
