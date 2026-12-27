@@ -2021,7 +2021,17 @@ export default function App() {
       />
 
       <IncomingCallModal
-        incomingCall={incomingCall}
+        incomingCall={
+          incomingCall
+            ? {
+                ...incomingCall,
+                callerPhoto:
+                  incomingCall.callerPhoto ||
+                  allProfiles.find((p) => p.id === incomingCall.fromId)?.photos?.[0] ||
+                  '',
+              }
+            : null
+        }
         modeConfig={modeConfig}
         onAccept={handleAcceptIncomingCall}
         onDecline={handleDeclineIncomingCall}

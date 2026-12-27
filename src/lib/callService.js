@@ -179,7 +179,24 @@ export async function sendUserCallEvent(targetUserId, payload) {
       event: 'call-event',
       payload,
     })
-    return res === 'ok'
+    if (res !== 'ok') {
+      // Retry once by resetting the cached channel in case it went stale
+      try {
+        supabase.removeChannel(entry.channel)
+      } catch {
+        // ignore
+      }
+      outboundChannels.delete(String(targetUserId))
+      const retryEntry = getOrCreateOutboundChannel(targetUserId)
+      await Promise.race([retryEntry.ready, new Promise((r) => setTimeout(r, 3500))])
+      const retryRes = await retryEntry.channel.send({
+        type: 'broadcast',
+        event: 'call-event',
+        payload,
+      })
+      return retryRes === 'ok'
+    }
+    return true
   } catch {
     return false
   }

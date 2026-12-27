@@ -183,18 +183,27 @@ export default function CallModal({
 
     const setupCall = async () => {
       // 0. If caller, send ring invite IMMEDIATELY (do NOT block behind camera/mic init!)
+      // NOTE: Never include base64 data URLs in Realtime broadcast payloads — Supabase drops
+      // oversized messages! The receiver enriches the real photo from its loaded profile list.
       if (canUseLiveWebRTC && isCaller) {
+        const rawPhoto = (user?.photos || []).filter(Boolean)[0] || ''
+        const safeCallerPhoto =
+          rawPhoto && !rawPhoto.startsWith('data:') && rawPhoto.length < 500 ? rawPhoto : ''
         const invitePayload = {
           kind: 'call-invite',
           callId: call.callId,
           roomId: call.roomId,
           fromId: myUserId,
-          callerName: user?.name || 'Member',
+          callerName: (user?.name || 'Member').slice(0, 60),
           callerAge: user?.age || '',
-          callerPhoto: (user?.photos || []).filter(Boolean)[0] || '',
+          callerPhoto: safeCallerPhoto,
           type: call.type,
         }
-        sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
+        sendUserCallEvent(call.profile.id, invitePayload).then((ok) => {
+          if (!ok && !cancelled) {
+            setMediaNote('Trying to reach them… check your internet connection.')
+          }
+        })
         ringTimerRef.current = setInterval(() => {
           if (!cancelled && statusRef.current === 'calling') {
             sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
