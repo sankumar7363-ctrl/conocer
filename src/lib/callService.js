@@ -63,6 +63,7 @@ export function getDailyCallUrl({ peerId, type = 'video', userName = 'Guest' }) 
 export function createWebRTCSignalingChannel(roomId, onSignal) {
   if (!supabase || !isSupabaseConfigured || !roomId) return null
 
+  let isReady = false
   let resolveReady
   const ready = new Promise((resolve) => {
     resolveReady = resolve
@@ -70,19 +71,24 @@ export function createWebRTCSignalingChannel(roomId, onSignal) {
 
   const channel = supabase
     .channel(`call:${roomId}`, {
-      config: { broadcast: { self: false } },
+      config: { broadcast: { self: false, ack: true } },
     })
     .on('broadcast', { event: 'signal' }, ({ payload }) => {
       onSignal?.(payload)
     })
     .subscribe((status) => {
-      if (status === 'SUBSCRIBED') resolveReady(true)
+      if (status === 'SUBSCRIBED') {
+        isReady = true
+        resolveReady(true)
+      }
     })
 
   return {
     ready,
     async sendSignal(payload) {
-      await Promise.race([ready, new Promise((r) => setTimeout(r, 2500))])
+      if (!isReady) {
+        await Promise.race([ready, new Promise((r) => setTimeout(r, 3000))])
+      }
       return channel.send({
         type: 'broadcast',
         event: 'signal',
@@ -97,13 +103,15 @@ export function createWebRTCSignalingChannel(roomId, onSignal) {
 
 /**
  * Subscribe to incoming call invites sent directly to `userId`.
+ * Keep this mounted for the entire logged-in session (do NOT tear down on call state changes).
  */
 export function subscribeIncomingCalls(userId, onEvent) {
   if (!supabase || !isSupabaseConfigured || !userId) return () => {}
 
+  const topic = `user-call:${userId}`
   const channel = supabase
-    .channel(`user-call:${userId}`, {
-      config: { broadcast: { self: false } },
+    .channel(topic, {
+      config: { broadcast: { self: false, ack: true } },
     })
     .on('broadcast', { event: 'call-event' }, ({ payload }) => {
       onEvent?.(payload)
@@ -115,35 +123,79 @@ export function subscribeIncomingCalls(userId, onEvent) {
   }
 }
 
+// Persistent outbound channels cache so rapid invites/retries never collide with removeChannel()
+const outboundChannels = new Map()
+
+function getOrCreateOutboundChannel(targetUserId) {
+  const key = String(targetUserId)
+  const existing = outboundChannels.get(key)
+  if (existing && existing.channel.state !== 'closed' && existing.channel.state !== 'errored') {
+    return existing
+  }
+
+  let isReady = false
+  let resolveReady
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve
+  })
+
+  // Use a separate sender-only topic alias? No — receivers listen on `user-call:${targetUserId}`.
+  // Reuse the same topic instance safely without tearing it down after 800ms.
+  const channel = supabase
+    .channel(`user-call:${key}`, {
+      config: { broadcast: { self: false, ack: true } },
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        isReady = true
+        resolveReady(true)
+      }
+    })
+
+  const entry = {
+    channel,
+    ready,
+    get isReady() {
+      return isReady || channel.state === 'joined'
+    },
+  }
+  outboundChannels.set(key, entry)
+  return entry
+}
+
 /**
- * Send a one-off ring / cancel / decline event to a specific user's personal channel.
+ * Send a ring / cancel / decline event to a specific user's personal channel.
+ * Reuses a persistent channel so invites never get dropped by premature teardown.
  */
 export async function sendUserCallEvent(targetUserId, payload) {
   if (!supabase || !isSupabaseConfigured || !targetUserId) return false
-  const channel = supabase.channel(`user-call:${targetUserId}`, {
-    config: { broadcast: { self: false } },
-  })
   try {
-    await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 2500)
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          clearTimeout(timer)
-          resolve()
-        }
-      })
-    })
-    await channel.send({
+    const entry = getOrCreateOutboundChannel(targetUserId)
+    if (!entry.isReady) {
+      await Promise.race([entry.ready, new Promise((r) => setTimeout(r, 3500))])
+    }
+    const res = await entry.channel.send({
       type: 'broadcast',
       event: 'call-event',
       payload,
     })
-    return true
+    return res === 'ok'
   } catch {
     return false
-  } finally {
-    setTimeout(() => {
-      supabase.removeChannel(channel)
-    }, 800)
   }
+}
+
+/**
+ * Clean up cached outbound channels on logout.
+ */
+export function cleanupOutboundCallChannels() {
+  if (!supabase) return
+  outboundChannels.forEach((entry) => {
+    try {
+      supabase.removeChannel(entry.channel)
+    } catch {
+      // ignore
+    }
+  })
+  outboundChannels.clear()
 }

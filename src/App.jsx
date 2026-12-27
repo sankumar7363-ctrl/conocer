@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Clock,
@@ -42,6 +42,7 @@ import { shareLink } from './utils/shareApp'
 import { authService } from './lib/authService'
 import { dataService } from './lib/dataService'
 import {
+  cleanupOutboundCallChannels,
   makeCallRoomId,
   sendUserCallEvent,
   subscribeIncomingCalls,
@@ -109,7 +110,12 @@ export default function App() {
   const [selectedProfile, setSelectedProfile] = useState(null)
   const [matchModalProfile, setMatchModalProfile] = useState(null)
   const [activeCall, setActiveCall] = useState(null) // { profile, type, role, roomId, callId }
+  const activeCallRef = useRef(null)
   const [incomingCall, setIncomingCall] = useState(null)
+
+  useEffect(() => {
+    activeCallRef.current = activeCall
+  }, [activeCall])
   const [shareOpen, setShareOpen] = useState(false)
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' })
   const [contacts, setContacts] = useState(saved?.contacts || [])
@@ -145,6 +151,7 @@ export default function App() {
     setMatchModalProfile(null)
     setActiveCall(null)
     setIncomingCall(null)
+    cleanupOutboundCallChannels()
     setTab('discover')
     setQuickFilter('all')
     try {
@@ -720,15 +727,15 @@ export default function App() {
     [allProfiles, favorites, account?.userId, showToast],
   )
 
-  // Subscribe to incoming WebRTC voice & video calls
+  // Subscribe to incoming WebRTC voice & video calls (kept stable for the whole session)
   useEffect(() => {
     if (!isLiveUser || !isAuthenticated || !account?.userId) return undefined
     const unsub = subscribeIncomingCalls(account.userId, (payload) => {
       if (!payload || !payload.callId) return
       if (payload.kind === 'call-invite') {
-        if (activeCall) {
-          // Ignore while already in a call with someone else
-          if (activeCall.callId !== payload.callId) {
+        const currentCall = activeCallRef.current
+        if (currentCall) {
+          if (currentCall.callId !== payload.callId) {
             sendUserCallEvent(payload.fromId, {
               kind: 'call-decline',
               callId: payload.callId,
@@ -751,7 +758,7 @@ export default function App() {
       }
     })
     return () => unsub()
-  }, [isLiveUser, isAuthenticated, account?.userId, activeCall, showToast])
+  }, [isLiveUser, isAuthenticated, account?.userId, showToast])
 
   const handleStartCall = useCallback(
     (profile, type = 'video') => {

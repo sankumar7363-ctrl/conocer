@@ -58,6 +58,7 @@ export default function CallModal({
   const statusRef = useRef('calling')
   const endingRef = useRef(false)
   const ringTimerRef = useRef(null)
+  const acceptRetryRef = useRef(null)
   const noAnswerTimerRef = useRef(null)
 
   const isVideo = call?.type === 'video'
@@ -79,6 +80,10 @@ export default function CallModal({
     if (ringTimerRef.current) {
       clearInterval(ringTimerRef.current)
       ringTimerRef.current = null
+    }
+    if (acceptRetryRef.current) {
+      clearInterval(acceptRetryRef.current)
+      acceptRetryRef.current = null
     }
     if (noAnswerTimerRef.current) {
       clearTimeout(noAnswerTimerRef.current)
@@ -177,6 +182,38 @@ export default function CallModal({
     let cancelled = false
 
     const setupCall = async () => {
+      // 0. If caller, send ring invite IMMEDIATELY (do NOT block behind camera/mic init!)
+      if (canUseLiveWebRTC && isCaller) {
+        const invitePayload = {
+          kind: 'call-invite',
+          callId: call.callId,
+          roomId: call.roomId,
+          fromId: myUserId,
+          callerName: user?.name || 'Member',
+          callerAge: user?.age || '',
+          callerPhoto: (user?.photos || []).filter(Boolean)[0] || '',
+          type: call.type,
+        }
+        sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
+        ringTimerRef.current = setInterval(() => {
+          if (!cancelled && statusRef.current === 'calling') {
+            sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
+          }
+        }, 2500)
+
+        noAnswerTimerRef.current = setTimeout(() => {
+          if (!cancelled && statusRef.current === 'calling') {
+            sendUserCallEvent(call.profile.id, {
+              kind: 'call-cancel',
+              callId: call.callId,
+              fromId: myUserId,
+            }).catch(() => {})
+            setStatus('no-answer')
+            setTimeout(() => finishCall('no-answer'), 1200)
+          }
+        }, 40000)
+      }
+
       // 1. Capture local microphone (+ camera for video calls)
       let localStream = null
       if (navigator.mediaDevices?.getUserMedia) {
@@ -321,6 +358,10 @@ export default function CallModal({
         }
 
         if (payload.kind === 'offer' && !isCaller && payload.sdp) {
+          if (acceptRetryRef.current) {
+            clearInterval(acceptRetryRef.current)
+            acceptRetryRef.current = null
+          }
           try {
             await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp))
             await flushPendingIce()
@@ -399,42 +440,22 @@ export default function CallModal({
       }
       if (cancelled) return
 
-      // 4. Caller rings callee; Callee immediately signals accept
-      if (isCaller) {
-        const invitePayload = {
-          kind: 'call-invite',
-          callId: call.callId,
-          roomId: call.roomId,
-          fromId: myUserId,
-          callerName: user?.name || 'Member',
-          callerAge: user?.age || '',
-          callerPhoto: (user?.photos || []).filter(Boolean)[0] || '',
-          type: call.type,
-        }
-        sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
-        ringTimerRef.current = setInterval(() => {
-          if (statusRef.current === 'calling') {
-            sendUserCallEvent(call.profile.id, invitePayload).catch(() => {})
-          }
-        }, 3000)
-
-        noAnswerTimerRef.current = setTimeout(() => {
-          if (statusRef.current === 'calling') {
-            sendUserCallEvent(call.profile.id, {
-              kind: 'call-cancel',
-              callId: call.callId,
-              fromId: myUserId,
-            }).catch(() => {})
-            setStatus('no-answer')
-            setTimeout(() => finishCall('no-answer'), 1200)
-          }
-        }, 35000)
-      } else if (channel) {
-        await channel.sendSignal({
+      // 4. Callee signals accept (with retry until caller's SDP offer arrives)
+      if (!isCaller && channel) {
+        const acceptPayload = {
           kind: 'call-accept',
           callId: call.callId,
           fromId: myUserId,
-        })
+        }
+        await channel.sendSignal(acceptPayload).catch(() => {})
+        acceptRetryRef.current = setInterval(() => {
+          if (!cancelled && statusRef.current === 'connecting' && !pc.remoteDescription) {
+            channel.sendSignal(acceptPayload).catch(() => {})
+          } else if (acceptRetryRef.current) {
+            clearInterval(acceptRetryRef.current)
+            acceptRetryRef.current = null
+          }
+        }, 1800)
       }
     }
 
