@@ -189,7 +189,13 @@ export default function NearbyGrid({
                     )}
                     {receivedTap && !profile.isFresh && (
                       <span className="rounded-md bg-[#16120F]/70 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs">
-                        {receivedTap === 'flame' ? '🔥' : receivedTap === 'wave' ? '👋' : '⚡'}
+                        {receivedTap === 'flame'
+                          ? '🔥'
+                          : receivedTap === 'wave'
+                            ? '👋'
+                            : receivedTap === 'superwave'
+                              ? '🌊'
+                              : '⚡'}
                       </span>
                     )}
                   </div>

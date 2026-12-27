@@ -4,7 +4,7 @@
  */
 export async function shareLink({
   title = 'Conocer — Meet with Intention',
-  text = 'Check out Conocer — an inclusive app for Date, Friends, and Network nearby.',
+  text = 'Check out Conocer — a warm, inclusive dating app for genuine connections nearby and worldwide.',
   url = window.location.origin,
 } = {}) {
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {

@@ -1,8 +1,8 @@
 export const MODES = {
   date: {
     id: 'date',
-    label: 'Date',
-    tagline: 'Nearby connections, warm & intentional',
+    label: 'Dating',
+    tagline: 'Meet genuine people nearby — warm & intentional',
     accent: '#F4A922',
     accentDeep: '#DC8E0A',
     accentInk: '#FFFFFF',
@@ -10,29 +10,9 @@ export const MODES = {
     textAccent: '#B87206',
     gradient: 'from-[#F4A922] via-[#E89128] to-[#E05A47]',
   },
-  friends: {
-    id: 'friends',
-    label: 'Friends',
-    tagline: 'Find your weekend crew nearby',
-    accent: '#2F7D63',
-    accentDeep: '#22614C',
-    accentInk: '#FFFFFF',
-    accentSoft: 'rgba(47, 125, 99, 0.13)',
-    textAccent: '#22614C',
-    gradient: 'from-[#2F7D63] via-[#3A9477] to-[#56B091]',
-  },
-  network: {
-    id: 'network',
-    label: 'Network',
-    tagline: 'Founders, designers & builders nearby',
-    accent: '#435585',
-    accentDeep: '#324066',
-    accentInk: '#FFFFFF',
-    accentSoft: 'rgba(67, 85, 133, 0.13)',
-    textAccent: '#324066',
-    gradient: 'from-[#435585] via-[#53689F] to-[#7487BA]',
-  },
 }
+
+export const DATE_MODE = MODES.date
 
 export const TAP_TYPES = [
   { id: 'flame', label: 'Hot', emoji: '🔥', color: '#FFC800' },

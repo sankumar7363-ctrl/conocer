@@ -108,7 +108,6 @@ create index if not exists idx_taps_receiver
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
-grant execute on function public.get_nearby_profiles to authenticated;
 
 -- =====================================================================
 -- Row Level Security (RLS)
@@ -122,6 +121,7 @@ alter table public.reports enable row level security;
 alter table public.messages enable row level security;
 
 -- Profiles: authenticated users can view non-incognito profiles that haven't blocked them
+drop policy if exists "Read visible profiles" on public.profiles;
 create policy "Read visible profiles" on public.profiles
   for select using (
     auth.uid() = id
@@ -135,11 +135,17 @@ create policy "Read visible profiles" on public.profiles
     )
   );
 
+drop policy if exists "Insert own profile" on public.profiles;
 create policy "Insert own profile" on public.profiles
   for insert with check (auth.uid() = id);
 
+drop policy if exists "Update own profile" on public.profiles;
 create policy "Update own profile" on public.profiles
   for update using (auth.uid() = id);
+
+drop policy if exists "Delete own profile" on public.profiles;
+create policy "Delete own profile" on public.profiles
+  for delete using (auth.uid() = id);
 
 -- Swipes
 create policy "Manage own swipes" on public.swipes
@@ -321,3 +327,26 @@ as $$
   order by distance_meters asc
   limit 80;
 $$;
+
+grant execute on function public.get_nearby_profiles to authenticated;
+
+-- =====================================================================
+-- RPC: Self-service permanent account deletion (removes auth.users row
+-- and cascades to profiles, messages, swipes, taps, favorites, blocks)
+-- =====================================================================
+create or replace function public.delete_own_account()
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated';
+  end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+
+revoke all on function public.delete_own_account() from public;
+grant execute on function public.delete_own_account() to authenticated;

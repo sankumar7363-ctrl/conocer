@@ -285,7 +285,7 @@ export default function FiltersModal({
                   <input
                     type="range"
                     min={filters.minAge + 1}
-                    max={45}
+                    max={80}
                     value={filters.maxAge}
                     onChange={(e) => onChange({ ...filters, maxAge: Number(e.target.value) })}
                     className="w-full"

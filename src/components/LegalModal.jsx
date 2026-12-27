@@ -89,7 +89,7 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                     <p>
                       Sharing your gender, pronouns, sexual orientation, or relationship style is
                       always optional. You can hide them from your card anytime in{' '}
-                      <strong>Your Profile</strong>.
+                      <strong>Settings</strong>.
                     </p>
                   </section>
                   <section className="space-y-1.5">
@@ -125,7 +125,7 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                     <h4 className="font-bold text-[#1F1B18]">2. Respectful &amp; Inclusive Community</h4>
                     <p>
                       Harassment, hate speech, discrimination based on gender identity or sexuality,
-                      impersonation, and spam are prohibited across Date, Friends, and Network modes.
+                      impersonation, and spam are strictly prohibited on Conocer.
                     </p>
                   </section>
                   <section className="space-y-1.5">
@@ -138,9 +138,9 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                   <section className="space-y-1.5">
                     <h4 className="font-bold text-[#1F1B18]">4. Updates &amp; Account Control</h4>
                     <p>
-                      You may update your profile details, privacy visibility settings, or log out
-                      at any time. We may update these terms periodically to keep Conocer safe and
-                      reliable for everyone.
+                      You may update your profile details, privacy visibility settings, deactivate
+                      your account, permanently delete your profile, or log out at any time from{' '}
+                      <strong>Settings</strong>.
                     </p>
                   </section>
                 </>
@@ -171,11 +171,11 @@ export default function LegalModal({ initialTab = 'privacy', open, modeConfig, o
                     <li>
                       <strong>Block &amp; Report anytime:</strong> every profile drawer includes
                       one-tap <strong>Block</strong> and <strong>Report</strong> controls. Manage
-                      blocked accounts in <strong>Your Profile</strong>.
+                      blocked accounts in <strong>Settings</strong>.
                     </li>
                     <li>
                       <strong>Zero tolerance for hate or pressure:</strong> respect boundaries,
-                      pronouns, and consent across every mode.
+                      pronouns, and consent in every conversation.
                     </li>
                   </ul>
                 </>

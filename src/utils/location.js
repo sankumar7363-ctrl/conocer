@@ -1,10 +1,3 @@
-// Default city anchor (Indiranagar, Bengaluru) used when live GPS isn't granted
-export const DEFAULT_CENTER = {
-  lat: 12.9719,
-  lng: 77.6412,
-  label: 'Indiranagar, Bengaluru',
-}
-
 /**
  * Great-circle (Haversine) distance between two coordinates in meters.
  */
@@ -27,7 +20,7 @@ export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
  * Randomly offsets coordinates by up to `radiusMeters` so a user's exact
  * home location is never persisted or exposed to other users.
  */
-export function fuzzCoordinates(lat, lng, radiusMeters = 250) {
+export function fuzzCoordinates(lat, lng, radiusMeters = 100) {
   if (!radiusMeters || radiusMeters <= 0) return { lat, lng }
   const angle = Math.random() * 2 * Math.PI
   const distance = Math.sqrt(Math.random()) * radiusMeters
@@ -41,9 +34,9 @@ export function fuzzCoordinates(lat, lng, radiusMeters = 250) {
 }
 
 /**
- * Requests the user's current browser location and optionally fuzzes it for privacy.
+ * Requests the user's real browser GPS location and optionally fuzzes it for privacy.
  */
-export function requestUserLocation({ fuzzMeters = 200, timeout = 9000 } = {}) {
+export function requestUserLocation({ fuzzMeters = 100, timeout = 12000 } = {}) {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported in this browser.'))
@@ -66,7 +59,7 @@ export function requestUserLocation({ fuzzMeters = 200, timeout = 9000 } = {}) {
         else if (err.code === 2) reject(new Error('Location unavailable right now.'))
         else reject(new Error('Location request timed out.'))
       },
-      { enableHighAccuracy: false, timeout, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout, maximumAge: 30000 },
     )
   })
 }

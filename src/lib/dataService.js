@@ -36,7 +36,7 @@ export const dataService = {
       company: profile.company || '',
       bio: profile.bio || '',
       intent: profile.intent || 'Dates & Chat',
-      mode: ['date', 'friends', 'network'].includes(mode) ? mode : 'date',
+      mode: mode === 'date' ? 'date' : 'date',
       gender: profile.gender || 'Prefer not to say',
       pronouns: profile.pronouns || 'they/them',
       orientation: profile.orientation || 'Prefer not to say',
@@ -48,12 +48,17 @@ export const dataService = {
       right_now_status: profile.rightNowStatus || '',
       opening_move: profile.openingMove || '',
       interests: Array.isArray(profile.interests) ? profile.interests : [],
-      photos: Array.isArray(profile.photos) ? profile.photos : [],
+      photos: Array.isArray(profile.photos) ? profile.photos.filter(Boolean) : [],
       online: profile.online ?? true,
       last_active: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
-    if (location && typeof location.lat === 'number' && typeof location.lng === 'number') {
+    if (
+      location &&
+      location.source === 'gps' &&
+      typeof location.lat === 'number' &&
+      typeof location.lng === 'number'
+    ) {
       payload.lat = location.lat
       payload.lng = location.lng
     }
@@ -206,6 +211,160 @@ export const dataService = {
       reported_id: reportedId,
       reason: reason || 'Reported from Conocer app',
     })
+    if (error) throw error
+    return true
+  },
+
+  async fetchMyMessages(userId) {
+    if (!supabase || !userId) return []
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*')
+      .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
+      .order('created_at', { ascending: true })
+      .limit(500)
+    if (error) throw error
+    return data || []
+  },
+
+  async fetchMyTaps(userId) {
+    if (!supabase || !userId) return []
+    const { data, error } = await supabase
+      .from('taps')
+      .select('*')
+      .or(`from_user.eq.${userId},to_user.eq.${userId}`)
+      .order('created_at', { ascending: false })
+      .limit(200)
+    if (error) throw error
+    return data || []
+  },
+
+  subscribeTaps(userId, onInsert) {
+    if (!supabase || !userId) return () => {}
+    const channel = supabase
+      .channel(`taps:${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'taps',
+          filter: `to_user=eq.${userId}`,
+        },
+        (payload) => onInsert(payload.new),
+      )
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  },
+
+  async fetchMyFavorites(userId) {
+    if (!supabase || !userId) return []
+    const { data, error } = await supabase
+      .from('favorites')
+      .select('target_id')
+      .eq('user_id', userId)
+    if (error) throw error
+    return (data || []).map((r) => r.target_id)
+  },
+
+  async addFavorite(userId, targetId) {
+    if (!supabase || !userId || !targetId) return null
+    const { error } = await supabase
+      .from('favorites')
+      .upsert({ user_id: userId, target_id: targetId })
+    if (error) throw error
+    return true
+  },
+
+  async removeFavorite(userId, targetId) {
+    if (!supabase || !userId || !targetId) return null
+    const { error } = await supabase
+      .from('favorites')
+      .delete()
+      .eq('user_id', userId)
+      .eq('target_id', targetId)
+    if (error) throw error
+    return true
+  },
+
+  async fetchMyBlocks(userId) {
+    if (!supabase || !userId) return []
+    const { data, error } = await supabase
+      .from('blocks')
+      .select('blocked_id')
+      .eq('blocker_id', userId)
+    if (error) throw error
+    return (data || []).map((r) => r.blocked_id)
+  },
+
+  async addBlock(blockerId, blockedId) {
+    if (!supabase || !blockerId || !blockedId) return null
+    const { error } = await supabase
+      .from('blocks')
+      .upsert({ blocker_id: blockerId, blocked_id: blockedId })
+    if (error) throw error
+    return true
+  },
+
+  async removeBlock(blockerId, blockedId) {
+    if (!supabase || !blockerId || !blockedId) return null
+    const { error } = await supabase
+      .from('blocks')
+      .delete()
+      .eq('blocker_id', blockerId)
+      .eq('blocked_id', blockedId)
+    if (error) throw error
+    return true
+  },
+
+  async deactivateProfile(userId) {
+    if (!supabase || !userId) return true
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        incognito: true,
+        online: false,
+        last_active: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId)
+    if (error) throw error
+    return true
+  },
+
+  async reactivateProfile(userId) {
+    if (!supabase || !userId) return true
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        incognito: false,
+        online: true,
+        last_active: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', userId)
+    if (error) throw error
+    return true
+  },
+
+  async setOnlineStatus(userId, online) {
+    if (!supabase || !userId) return
+    await supabase
+      .from('profiles')
+      .update({ online, last_active: new Date().toISOString() })
+      .eq('id', userId)
+  },
+
+  async deleteOwnProfile(userId) {
+    if (!supabase || !userId) return true
+    // Try full auth.users + cascade deletion RPC first if installed
+    const { error: rpcError } = await supabase.rpc('delete_own_account')
+    if (!rpcError) return true
+
+    // Graceful fallback: delete profile row (cascades messages/swipes/taps/favorites/blocks)
+    const { error } = await supabase.from('profiles').delete().eq('id', userId)
     if (error) throw error
     return true
   },

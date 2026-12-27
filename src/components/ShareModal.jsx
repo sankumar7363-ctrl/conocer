@@ -29,7 +29,7 @@ export default function ShareModal({
   const [pickerNote, setPickerNote] = useState('')
 
   const appUrl = typeof window !== 'undefined' ? window.location.origin : 'https://conocer.app'
-  const shareText = 'Join me on Conocer — an inclusive app for Date, Friends, and Network nearby!'
+  const shareText = 'Join me on Conocer — a warm, inclusive dating app for real connections nearby and worldwide!'
   const fullMessage = `${shareText} ${appUrl}`
 
   const handleNativeShare = async () => {

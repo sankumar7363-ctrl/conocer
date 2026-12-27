@@ -50,7 +50,7 @@ export default function LikesView({
         <div>
           <h2 className="font-display text-3xl font-semibold tracking-tight">Taps &amp; Likes</h2>
           <p className="mt-0.5 text-sm text-[#6E655E]">
-            People who tapped you or liked your profile in {modeConfig.label} mode.
+            People who tapped you or liked your profile.
           </p>
         </div>
 

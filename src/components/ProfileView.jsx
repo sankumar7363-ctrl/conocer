@@ -1,7 +1,6 @@
 import { useState, useRef } from 'react'
 import {
   BadgeCheck,
-  Ban,
   Briefcase,
   Check,
   EyeOff,
@@ -9,13 +8,11 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
-  Radio,
+  Settings,
   Share2,
-  Shield,
   Sparkles,
   Star,
   Trash2,
-  UserX,
 } from 'lucide-react'
 import {
   ALL_INTERESTS,
@@ -28,21 +25,19 @@ import {
 } from '../data/profiles'
 import AvatarImage from './AvatarImage'
 import { compressImageFile } from '../utils/compressImage'
-import { isSupabaseConfigured } from '../lib/supabase'
-import { isDailyConfigured } from '../lib/callService'
 
 export default function ProfileView({
   user,
-  blockedProfiles = [],
   modeConfig,
   onUpdateUser,
-  onUnblock,
+  onUploadPhoto,
   onShareApp,
   onShareProfile,
-  onOpenLegal,
+  onOpenSettings,
   onLogout,
 }) {
   const [savedToast, setSavedToast] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [photoUrlInput, setPhotoUrlInput] = useState('')
   const fileInputRef = useRef(null)
 
@@ -61,39 +56,48 @@ export default function ProfileView({
     handleField('interests', next)
   }
 
+  const cleanPhotos = (user.photos || []).filter(Boolean)
+
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
-    if (user.photos.length >= 6) return
+    if (cleanPhotos.length >= 6) return
+    setUploading(true)
     try {
       const compressed = await compressImageFile(file, { maxWidth: 900, quality: 0.78 })
-      handleField('photos', [...user.photos, compressed])
+      let photoSrc = compressed
+      if (onUploadPhoto) {
+        const uploadedUrl = await onUploadPhoto(compressed)
+        if (uploadedUrl) photoSrc = uploadedUrl
+      }
+      handleField('photos', [...cleanPhotos, photoSrc])
     } catch {
       // ignore unsupported files
+    } finally {
+      setUploading(false)
     }
     e.target.value = ''
   }
 
   const handleAddPhotoUrl = () => {
     const url = photoUrlInput.trim()
-    if (!url || user.photos.length >= 6) return
-    handleField('photos', [...user.photos, url])
+    if (!url || cleanPhotos.length >= 6) return
+    handleField('photos', [...cleanPhotos, url])
     setPhotoUrlInput('')
   }
 
   const handleMakePrimary = (idx) => {
     if (idx === 0) return
-    const copy = [...user.photos]
+    const copy = [...cleanPhotos]
     const [picked] = copy.splice(idx, 1)
     copy.unshift(picked)
     handleField('photos', copy)
   }
 
   const handleRemovePhoto = (idx) => {
-    if (user.photos.length <= 1) return
     handleField(
       'photos',
-      user.photos.filter((_, i) => i !== idx),
+      cleanPhotos.filter((_, i) => i !== idx),
     )
   }
 
@@ -105,7 +109,7 @@ export default function ProfileView({
           <div>
             <h2 className="font-display text-3xl font-semibold tracking-tight">Your Profile</h2>
             <p className="mt-0.5 text-sm text-[#6E655E]">
-              Changes save automatically to your browser.
+              Changes save automatically to your account.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -122,7 +126,17 @@ export default function ProfileView({
                 className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-[#1F1B18] ring-1 ring-black/8 transition hover:bg-[#F3EDE2]"
               >
                 <Share2 className="h-3.5 w-3.5" style={{ color: modeConfig.textAccent }} />
-                Share app
+                Share
+              </button>
+            )}
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-[#1F1B18] ring-1 ring-black/8 transition hover:bg-[#F3EDE2]"
+              >
+                <Settings className="h-3.5 w-3.5 text-[#6E655E]" />
+                Settings
               </button>
             )}
             {onLogout && (
@@ -149,11 +163,11 @@ export default function ProfileView({
                 Tap the star on any photo to make it your main cover.
               </p>
             </div>
-            <span className="text-xs font-bold text-[#6E655E]">{user.photos.length}/6</span>
+            <span className="text-xs font-bold text-[#6E655E]">{cleanPhotos.length}/6</span>
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-            {user.photos.map((src, idx) => (
+            {cleanPhotos.map((src, idx) => (
               <div
                 key={`${idx}-${src.slice(0, 24)}`}
                 className={`group relative aspect-[4/5] overflow-hidden rounded-2xl bg-[#FAF6F0] ring-1 ${
@@ -185,28 +199,27 @@ export default function ProfileView({
                       <Star className="h-3 w-3" />
                     </button>
                   )}
-                  {user.photos.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePhoto(idx)}
-                      aria-label="Remove photo"
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#E05A47] shadow-sm hover:bg-white"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePhoto(idx)}
+                    aria-label="Remove photo"
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#E05A47] shadow-sm hover:bg-white"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
                 </div>
               </div>
             ))}
 
-            {user.photos.length < 6 && (
+            {cleanPhotos.length < 6 && (
               <button
                 type="button"
+                disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex aspect-[4/5] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-[#FAF6F0] text-[#6E655E] transition hover:border-[#F4A922] hover:text-[#1F1B18]"
+                className="flex aspect-[4/5] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-black/15 bg-[#FAF6F0] text-[#6E655E] transition hover:border-[#F4A922] hover:text-[#1F1B18] disabled:opacity-50"
               >
                 <ImagePlus className="h-5 w-5" />
-                <span className="text-[11px] font-bold">Upload</span>
+                <span className="text-[11px] font-bold">{uploading ? 'Uploading…' : 'Upload'}</span>
               </button>
             )}
           </div>
@@ -219,7 +232,7 @@ export default function ProfileView({
             className="hidden"
           />
 
-          {user.photos.length < 6 && (
+          {cleanPhotos.length < 6 && (
             <div className="mt-3 flex gap-2">
               <input
                 type="url"
@@ -240,107 +253,22 @@ export default function ProfileView({
           )}
         </div>
 
-        {/* Presence, Right Now & Privacy Controls */}
+        {/* Right Now Status */}
         <div className="rounded-[24px] bg-white p-5 shadow-2xs ring-1 ring-black/6">
-          <h3 className="mb-3 text-[10px] font-bold tracking-widest text-[#6E655E] uppercase">
-            Presence &amp; Privacy
-          </h3>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Radio
-                  className={`h-4.5 w-4.5 ${user.online ? 'text-[#2F7D63]' : 'text-[#9A9189]'}`}
-                />
-                <div>
-                  <p className="text-sm font-bold">Show as Online Now</p>
-                  <p className="text-xs text-[#6E655E]">
-                    Display a live green dot on the Nearby Grid.
-                  </p>
-                </div>
-              </div>
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <h3 className="text-[10px] font-bold tracking-widest text-[#6E655E] uppercase">
+              Right Now Status
+            </h3>
+            {user.rightNowStatus && (
               <button
                 type="button"
-                onClick={() => handleField('online', !user.online)}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-                  user.online ? 'justify-end bg-[#2F7D63]' : 'justify-start bg-black/15'
-                }`}
-                aria-label="Toggle online status"
+                onClick={() => handleField('rightNowStatus', '')}
+                className="text-[11px] font-semibold text-[#8B8179] hover:text-[#1F1B18]"
               >
-                <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
+                Clear
               </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 border-t border-black/6 pt-3">
-              <div className="flex items-center gap-2.5">
-                <MapPin className="h-4.5 w-4.5 text-[#DC8E0A]" />
-                <div>
-                  <p className="text-sm font-bold">Hide Exact Distance</p>
-                  <p className="text-xs text-[#6E655E]">
-                    Show “Nearby” instead of exact meters across the app.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleField('hideExactDistance', !user.hideExactDistance)}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-                  user.hideExactDistance ? 'justify-end bg-[#DC8E0A]' : 'justify-start bg-black/15'
-                }`}
-                aria-label="Toggle hide exact distance"
-              >
-                <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 border-t border-black/6 pt-3">
-              <div className="flex items-center gap-2.5">
-                <EyeOff className="h-4.5 w-4.5 text-[#6E655E]" />
-                <div>
-                  <p className="text-sm font-bold">Incognito Mode</p>
-                  <p className="text-xs text-[#6E655E]">
-                    Only people you like or message can discover your card.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleField('incognito', !user.incognito)}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-                  user.incognito ? 'justify-end bg-[#1F1B18]' : 'justify-start bg-black/15'
-                }`}
-                aria-label="Toggle incognito mode"
-              >
-                <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 border-t border-black/6 pt-3">
-              <div className="flex items-center gap-2.5">
-                <UserX className="h-4.5 w-4.5 text-[#6E655E]" />
-                <div>
-                  <p className="text-sm font-bold">Hide from My Contacts</p>
-                  <p className="text-xs text-[#6E655E]">
-                    Prevent people in your contact list from discovering you on Conocer.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleField('hideFromContacts', !user.hideFromContacts)}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-                  user.hideFromContacts ? 'justify-end bg-[#2F7D63]' : 'justify-start bg-black/15'
-                }`}
-                aria-label="Toggle hide from contacts"
-              >
-                <span className="h-5 w-5 rounded-full bg-white shadow-xs" />
-              </button>
-            </div>
+            )}
           </div>
-
-          <p className="mt-4 mb-2 text-[10px] font-bold tracking-widest text-[#6E655E] uppercase">
-            Right Now Status
-          </p>
           <div className="flex flex-wrap gap-2">
             {RIGHT_NOW_OPTIONS.map((opt) => {
               const active = user.rightNowStatus === opt
@@ -348,7 +276,7 @@ export default function ProfileView({
                 <button
                   key={opt}
                   type="button"
-                  onClick={() => handleField('rightNowStatus', opt)}
+                  onClick={() => handleField('rightNowStatus', active ? '' : opt)}
                   className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                     active ? 'shadow-xs' : 'bg-[#FAF6F0] text-[#4A423B] hover:bg-[#F3EDE2]'
                   }`}
@@ -582,102 +510,23 @@ export default function ProfileView({
           </div>
         </div>
 
-        {/* Blocked Users Manager */}
-        <div className="rounded-[24px] bg-white p-5 shadow-2xs ring-1 ring-black/6">
-          <div className="mb-3 flex items-center gap-2">
-            <Shield className="h-4 w-4 text-[#6E655E]" />
-            <h3 className="text-[10px] font-bold tracking-widest text-[#6E655E] uppercase">
-              Blocked Profiles ({blockedProfiles.length})
-            </h3>
-          </div>
-          {blockedProfiles.length === 0 ? (
-            <p className="text-xs text-[#8B8179]">
-              No blocked profiles. Anyone you block from their card can be unblocked here.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {blockedProfiles.map((bp) => (
-                <div
-                  key={bp.id}
-                  className="flex items-center justify-between rounded-2xl bg-[#FAF6F0] px-3.5 py-2.5 ring-1 ring-black/6"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-8 w-8 overflow-hidden rounded-full ring-1 ring-black/8">
-                      <AvatarImage
-                        src={bp.photos[0]}
-                        name={bp.name}
-                        fallbackGradient={bp.fallbackGradient}
-                        className="h-full w-full"
-                      />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-[#1F1B18]">
-                        {bp.name}, {bp.age}
-                      </p>
-                      <p className="text-[10px] text-[#6E655E]">{bp.city}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onUnblock?.(bp.id)}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#1F1B18] ring-1 ring-black/10 hover:bg-[#F3EDE2]"
-                  >
-                    <Ban className="h-3 w-3 text-[#2F7D63]" />
-                    Unblock
-                  </button>
-                </div>
-              ))}
+        {/* Privacy & Account shortcut */}
+        {onOpenSettings && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-white p-4 shadow-2xs ring-1 ring-black/6">
+            <div>
+              <p className="text-xs font-bold text-[#1F1B18]">Privacy, Password &amp; Account</p>
+              <p className="text-[11px] text-[#6E655E]">
+                Manage visibility, blocked users, deactivation, deletion, or log out.
+              </p>
             </div>
-          )}
-        </div>
-
-        {/* Service Status */}
-        <div className="rounded-[24px] bg-white p-4 shadow-2xs ring-1 ring-black/6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#6E655E]">Connection Status</span>
-            <div className="flex flex-wrap gap-2">
-              <span
-                className={`rounded-full px-3 py-1 text-[11px] font-bold ${
-                  isSupabaseConfigured
-                    ? 'bg-[#2F7D63]/14 text-[#2F7D63]'
-                    : 'bg-[#F4A922]/16 text-[#8C5604]'
-                }`}
-              >
-                Account Sync: {isSupabaseConfigured ? 'Active' : 'Ready'}
-              </span>
-              <span
-                className={`rounded-full px-3 py-1 text-[11px] font-bold ${
-                  isDailyConfigured
-                    ? 'bg-[#2F7D63]/14 text-[#2F7D63]'
-                    : 'bg-[#FAF6F0] text-[#6E655E] ring-1 ring-black/6'
-                }`}
-              >
-                Voice &amp; Video: {isDailyConfigured ? 'HD Live' : 'Ready'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Legal & Safety Links */}
-        {onOpenLegal && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[24px] bg-white p-4 shadow-2xs ring-1 ring-black/6">
-            <span className="text-xs font-bold text-[#6E655E]">Legal &amp; Safety</span>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: 'privacy', label: 'Privacy Policy' },
-                { id: 'terms', label: 'Terms' },
-                { id: 'safety', label: 'Safety Guide' },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenLegal(item.id)}
-                  className="rounded-full bg-[#FAF6F0] px-3 py-1.5 text-[11px] font-bold text-[#1F1B18] ring-1 ring-black/6 transition hover:bg-[#F3EDE2]"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] px-4 py-2 text-xs font-bold text-[#1F1B18] ring-1 ring-black/8 transition hover:bg-[#F3EDE2]"
+            >
+              <Settings className="h-3.5 w-3.5" style={{ color: modeConfig.textAccent }} />
+              Open Settings
+            </button>
           </div>
         )}
       </div>
@@ -691,7 +540,7 @@ export default function ProfileView({
         <div className="overflow-hidden rounded-[28px] bg-white shadow-[0_24px_55px_-24px_rgba(31,27,24,0.28)] ring-1 ring-black/6">
           <div className="relative aspect-[4/5] w-full overflow-hidden">
             <AvatarImage
-              src={user.photos[0]}
+              src={cleanPhotos[0]}
               name={user.name}
               fallbackGradient={user.fallbackGradient}
               className="h-full w-full"

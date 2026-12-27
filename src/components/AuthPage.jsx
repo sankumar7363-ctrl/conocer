@@ -2,31 +2,22 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowRight,
-  Briefcase,
   Eye,
   EyeOff,
-  Flame,
   Lock,
   Mail,
   MapPin,
   ShieldCheck,
   Sparkles,
   User,
-  Users,
 } from 'lucide-react'
 import {
+  DATE_MODE,
   GENDER_OPTIONS,
-  MODES,
   ORIENTATION_OPTIONS,
   PRONOUN_OPTIONS,
 } from '../data/profiles'
 import { authService } from '../lib/authService'
-
-const MODE_OPTIONS = [
-  { id: 'date', label: 'Date', icon: Flame },
-  { id: 'friends', label: 'Friends', icon: Users },
-  { id: 'network', label: 'Network', icon: Briefcase },
-]
 
 export default function AuthPage({
   savedAccount,
@@ -45,7 +36,6 @@ export default function AuthPage({
   const [name, setName] = useState('')
   const [age, setAge] = useState('25')
   const [city, setCity] = useState('')
-  const [selectedMode, setSelectedMode] = useState('date')
   const [gender, setGender] = useState('Prefer not to say')
   const [pronouns, setPronouns] = useState('they/them')
   const [orientation, setOrientation] = useState('Prefer not to say')
@@ -62,7 +52,7 @@ export default function AuthPage({
     return () => clearTimeout(t)
   }, [resetCooldown])
 
-  const activeMode = MODES[selectedMode]
+  const activeMode = DATE_MODE
   const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)
 
   const switchView = (next) => {
@@ -169,7 +159,6 @@ export default function AuthPage({
             pronouns,
             orientation,
           },
-          mode: selectedMode,
         })
         return
       }
@@ -178,7 +167,6 @@ export default function AuthPage({
       onAuthSuccess({
         type: 'login',
         account: { email: cleanEmail, userId: res.data?.user?.id || null },
-        mode: selectedMode,
       })
     } catch (err) {
       setError(err.message || 'Authentication failed. Please try again.')
@@ -228,12 +216,12 @@ export default function AuthPage({
               <span style={{ color: activeMode.textAccent }}>your way</span>—warm, open, and direct.
             </h2>
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-[#5E554E]">
-              Explore the Nearby Grid, send quick taps, switch between Date, Friends, and Network, or swipe the deck. Every gender, pronoun, and sexuality belongs here.
+              Browse real profiles worldwide or nearby, send instant taps, swipe the deck, and start direct chats or calls. Every gender, pronoun, and sexuality belongs here.
             </p>
 
             <div className="mt-6 grid grid-cols-3 gap-2.5">
               {[
-                { label: 'Modes', val: '3-in-1' },
+                { label: 'Discovery', val: 'Global' },
                 { label: 'Inclusive', val: 'All IDs' },
                 { label: 'Taps', val: '🔥 👋 ⚡' },
               ].map((stat) => (
@@ -409,41 +397,6 @@ export default function AuthPage({
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  <div>
-                    <p className="mb-1.5 text-[10px] font-bold tracking-widest text-[#6E655E] uppercase">
-                      Start in mode
-                    </p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {MODE_OPTIONS.map((opt) => {
-                        const Icon = opt.icon
-                        const active = selectedMode === opt.id
-                        const cfg = MODES[opt.id]
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setSelectedMode(opt.id)}
-                            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold ring-1 transition ${
-                              active ? '' : 'bg-[#FAF6F0] text-[#6E655E] ring-black/6 hover:text-[#1F1B18]'
-                            }`}
-                            style={
-                              active
-                                ? {
-                                    backgroundColor: cfg.accentSoft,
-                                    color: cfg.textAccent,
-                                    borderColor: cfg.accent,
-                                  }
-                                : undefined
-                            }
-                          >
-                            <Icon className="h-3.5 w-3.5" />
-                            {opt.label}
-                          </button>
-                        )
-                      })}
-                    </div>
                   </div>
                 </>
               )}

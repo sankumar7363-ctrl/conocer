@@ -1,25 +1,25 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Briefcase,
   Clock,
   Flame,
   Heart,
   Layers,
   LayoutGrid,
+  LogOut,
   MessageCircle,
   RotateCcw,
+  Settings,
   Share2,
   SlidersHorizontal,
   Sparkles,
   User,
-  Users,
   X,
   Zap,
 } from 'lucide-react'
 import {
+  DATE_MODE,
   INITIAL_USER,
-  MODES,
   TAP_TYPES,
 } from './data/profiles'
 import NearbyGrid from './components/NearbyGrid'
@@ -30,6 +30,7 @@ import FiltersModal from './components/FiltersModal'
 import ChatView from './components/ChatView'
 import LikesView from './components/LikesView'
 import ProfileView from './components/ProfileView'
+import SettingsView from './components/SettingsView'
 import AuthPage from './components/AuthPage'
 import CallModal from './components/CallModal'
 import ShareModal from './components/ShareModal'
@@ -39,7 +40,6 @@ import { shareLink } from './utils/shareApp'
 import { authService } from './lib/authService'
 import { dataService } from './lib/dataService'
 import {
-  DEFAULT_CENTER,
   haversineDistanceMeters,
   requestUserLocation,
 } from './utils/location'
@@ -72,11 +72,11 @@ function loadState() {
 export default function App() {
   const saved = useMemo(() => loadState(), [])
 
-  const [mode, setMode] = useState(saved?.mode || 'date')
+  const mode = 'date'
   const [isAuthenticated, setIsAuthenticated] = useState(saved?.isAuthenticated ?? false)
   const [recoveryMode, setRecoveryMode] = useState(false)
   const [account, setAccount] = useState(saved?.account || null)
-  const [tab, setTab] = useState('discover') // 'discover' | 'taps' | 'chats' | 'profile'
+  const [tab, setTab] = useState('discover') // 'discover' | 'taps' | 'chats' | 'profile' | 'settings'
   const [discoverView, setDiscoverView] = useState(saved?.discoverView || 'grid') // 'grid' | 'swipe'
   const [quickFilter, setQuickFilter] = useState('all')
   const [user, setUser] = useState(saved?.user || INITIAL_USER)
@@ -105,8 +105,10 @@ export default function App() {
   const [shareOpen, setShareOpen] = useState(false)
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' })
   const [contacts, setContacts] = useState(saved?.contacts || [])
-  const [userLocation, setUserLocation] = useState(
-    saved?.userLocation || { ...DEFAULT_CENTER, source: 'default' },
+  const [userLocation, setUserLocation] = useState(() =>
+    saved?.userLocation?.source === 'gps'
+      ? saved.userLocation
+      : { lat: null, lng: null, source: 'none' },
   )
   const [locating, setLocating] = useState(false)
   const [remoteProfiles, setRemoteProfiles] = useState([])
@@ -115,9 +117,34 @@ export default function App() {
   const [typingId, setTypingId] = useState(null)
   const [toast, setToast] = useState(null)
 
-  const modeConfig = MODES[mode]
+  const modeConfig = DATE_MODE
+
+  const resetLocalUserState = useCallback(() => {
+    setIsAuthenticated(false)
+    setAccount(null)
+    setUser(INITIAL_USER)
+    setSwipes({})
+    setHistory([])
+    setMatches([])
+    setTaps([])
+    setFavorites([])
+    setBlockedIds([])
+    setRemoteProfiles([])
+    setActiveMatchId(null)
+    setSelectedProfile(null)
+    setMatchModalProfile(null)
+    setActiveCall(null)
+    setTab('discover')
+    setQuickFilter('all')
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   useEffect(() => {
+    if (!isAuthenticated) return
     try {
       localStorage.setItem(
         STORAGE_KEY,
@@ -147,19 +174,49 @@ export default function App() {
     setToast(msg)
     setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev))
-    }, 2400)
+    }, 2600)
   }, [])
+
+  const normalizeOwnProfile = useCallback((row) => ({
+    id: row.id,
+    name: row.name || '',
+    age: row.age || 24,
+    city: row.city || '',
+    role: row.role || '',
+    company: row.company || '',
+    bio: row.bio || '',
+    intent: row.intent || 'Dates & Chat',
+    gender: row.gender || 'Prefer not to say',
+    pronouns: row.pronouns || 'they/them',
+    orientation: row.orientation || 'Prefer not to say',
+    relationshipStyle: row.relationship_style || 'Prefer not to say',
+    showIdentityOnProfile: row.show_identity_on_profile ?? true,
+    hideExactDistance: Boolean(row.hide_exact_distance),
+    incognito: Boolean(row.incognito),
+    hideFromContacts: Boolean(row.hide_from_contacts),
+    rightNowStatus: row.right_now_status || '',
+    openingMove: row.opening_move || '',
+    interests: Array.isArray(row.interests) ? row.interests : [],
+    lookingFor: Array.isArray(row.looking_for) ? row.looking_for : [],
+    photos: Array.isArray(row.photos) ? row.photos.filter(Boolean) : [],
+    verified: Boolean(row.verified),
+    online: row.online ?? true,
+    lat: typeof row.lat === 'number' ? row.lat : null,
+    lng: typeof row.lng === 'number' ? row.lng : null,
+    fallbackGradient: 'from-amber-400 via-orange-400 to-rose-400',
+  }), [])
 
   const normalizeRemoteProfile = useCallback((row) => {
     const hasDistance = row.distance_meters !== undefined && row.distance_meters !== null
     const meters = hasDistance ? Math.max(0, Math.round(Number(row.distance_meters))) : null
+    const photos = Array.isArray(row.photos) ? row.photos.filter(Boolean) : []
     return {
       id: row.id,
-      mode: row.mode || mode,
+      mode: 'date',
       name: row.name || 'Member',
       age: row.age || 24,
       city: row.city || 'Worldwide',
-      role: row.role || 'Conocer Member',
+      role: row.role || 'Member',
       company: row.company || '',
       bio: row.bio || '',
       intent: row.intent || 'Dates & Chat',
@@ -171,7 +228,7 @@ export default function App() {
       openingMove: row.opening_move || '',
       interests: Array.isArray(row.interests) ? row.interests : [],
       lookingFor: Array.isArray(row.looking_for) ? row.looking_for : [],
-      photos: Array.isArray(row.photos) && row.photos.length > 0 ? row.photos : [''],
+      photos: photos.length > 0 ? photos : [''],
       verified: Boolean(row.verified),
       online: Boolean(row.online),
       isFresh: true,
@@ -182,7 +239,7 @@ export default function App() {
       distanceKm: meters != null ? Number((meters / 1000).toFixed(2)) : null,
       fallbackGradient: 'from-amber-400 via-orange-400 to-rose-400',
     }
-  }, [mode])
+  }, [])
 
   const isLiveUser = Boolean(dataService.isLive && account?.userId)
 
@@ -246,10 +303,150 @@ export default function App() {
     normalizeRemoteProfile,
   ])
 
+  // Hydrate & subscribe live messages, taps, favorites, and blocks
+  useEffect(() => {
+    if (!isLiveUser || !isAuthenticated || !account?.userId) return undefined
+    let active = true
+    const uid = account.userId
+
+    const hydrateSocial = async () => {
+      try {
+        const [dbMessages, dbTaps, dbFavs, dbBlocks] = await Promise.all([
+          dataService.fetchMyMessages(uid),
+          dataService.fetchMyTaps(uid),
+          dataService.fetchMyFavorites(uid),
+          dataService.fetchMyBlocks(uid),
+        ])
+        if (!active) return
+
+        if (Array.isArray(dbFavs)) setFavorites(dbFavs)
+        if (Array.isArray(dbBlocks)) setBlockedIds(dbBlocks)
+
+        if (Array.isArray(dbTaps)) {
+          setTaps(
+            dbTaps.map((t) => ({
+              id: t.id,
+              profileId: t.from_user === uid ? t.to_user : t.from_user,
+              mode: 'date',
+              type: t.type,
+              direction: t.from_user === uid ? 'sent' : 'received',
+              timestamp: new Date(t.created_at).getTime(),
+            })),
+          )
+        }
+
+        if (Array.isArray(dbMessages) && dbMessages.length > 0) {
+          const grouped = {}
+          dbMessages.forEach((m) => {
+            const peerId = m.sender_id === uid ? m.receiver_id : m.sender_id
+            if (!grouped[peerId]) grouped[peerId] = []
+            grouped[peerId].push({
+              id: m.id,
+              sender: m.sender_id === uid ? 'me' : 'them',
+              text: m.text || '',
+              image: m.image_url || undefined,
+              spot: m.spot || undefined,
+              callLog: m.call_log || undefined,
+              timestamp: new Date(m.created_at).getTime(),
+            })
+          })
+          setMatches((prev) => {
+            const merged = [...prev]
+            Object.entries(grouped).forEach(([peerId, msgs]) => {
+              const idx = merged.findIndex((t) => t.profileId === peerId)
+              const lastTs = msgs[msgs.length - 1]?.timestamp || Date.now()
+              if (idx >= 0) {
+                merged[idx] = { ...merged[idx], messages: msgs }
+              } else {
+                merged.push({
+                  profileId: peerId,
+                  mode: 'date',
+                  matchedAt: lastTs,
+                  expiresAt: lastTs + 1000 * 60 * 60 * 24,
+                  extended: true,
+                  unread: false,
+                  messages: msgs,
+                })
+              }
+            })
+            return merged
+          })
+        }
+      } catch {
+        // Keep app usable even if a secondary table policy isn't applied yet
+      }
+    }
+
+    hydrateSocial()
+
+    const unsubMsg = dataService.subscribeMessages(uid, (m) => {
+      if (!active || !m) return
+      const peerId = m.sender_id
+      const incoming = {
+        id: m.id,
+        sender: 'them',
+        text: m.text || '',
+        image: m.image_url || undefined,
+        spot: m.spot || undefined,
+        callLog: m.call_log || undefined,
+        timestamp: new Date(m.created_at).getTime(),
+      }
+      setMatches((prev) => {
+        const idx = prev.findIndex((t) => t.profileId === peerId)
+        if (idx >= 0) {
+          const exists = prev[idx].messages.some((x) => x.id === incoming.id)
+          if (exists) return prev
+          const copy = [...prev]
+          copy[idx] = {
+            ...copy[idx],
+            unread: true,
+            messages: [...copy[idx].messages, incoming],
+          }
+          return copy
+        }
+        return [
+          {
+            profileId: peerId,
+            mode: 'date',
+            matchedAt: incoming.timestamp,
+            expiresAt: incoming.timestamp + 1000 * 60 * 60 * 24,
+            extended: true,
+            unread: true,
+            messages: [incoming],
+          },
+          ...prev,
+        ]
+      })
+      showToast('New message received')
+    })
+
+    const unsubTaps = dataService.subscribeTaps(uid, (t) => {
+      if (!active || !t) return
+      setTaps((prev) => [
+        {
+          id: t.id,
+          profileId: t.from_user,
+          mode: 'date',
+          type: t.type,
+          direction: 'received',
+          timestamp: new Date(t.created_at).getTime(),
+        },
+        ...prev.filter((x) => x.id !== t.id),
+      ])
+      showToast(t.type === 'superwave' ? '🌊 Someone sent you a SuperWave!' : 'Someone tapped you!')
+    })
+
+    return () => {
+      active = false
+      unsubMsg()
+      unsubTaps()
+    }
+  }, [isLiveUser, isAuthenticated, account?.userId, showToast])
+
   const handleEnableLocation = useCallback(async () => {
     setLocating(true)
     try {
-      const coords = await requestUserLocation({ fuzzMeters: 200 })
+      const coords = await requestUserLocation({ fuzzMeters: 100 })
       setUserLocation(coords)
       if (dataService.isLive && account?.userId) {
         try {
@@ -304,13 +501,13 @@ export default function App() {
   )
 
   const modeMatches = useMemo(
-    () => matches.filter((m) => m.mode === mode && !blockedIds.includes(m.profileId)),
-    [matches, mode, blockedIds],
+    () => matches.filter((m) => !blockedIds.includes(m.profileId)),
+    [matches, blockedIds],
   )
 
   const modeTaps = useMemo(
-    () => taps.filter((t) => t.mode === mode && !blockedIds.includes(t.profileId)),
-    [taps, mode, blockedIds],
+    () => taps.filter((t) => !blockedIds.includes(t.profileId)),
+    [taps, blockedIds],
   )
 
   const receivedTapMap = useMemo(() => {
@@ -444,7 +641,7 @@ export default function App() {
           {
             id: `tap-${Date.now()}`,
             profileId: profile.id,
-            mode: profile.mode,
+            mode: 'date',
             type: tapType,
             direction: 'sent',
             timestamp: Date.now(),
@@ -452,25 +649,41 @@ export default function App() {
           ...filtered,
         ]
       })
+      if (dataService.isLive && account?.userId) {
+        dataService
+          .recordTap({
+            fromUser: account.userId,
+            toUser: profile.id,
+            mode: 'date',
+            type: tapType,
+          })
+          .catch(() => {})
+      }
       showToast(`${meta.emoji} Sent ${meta.label} tap to ${profile.name}`)
     },
-    [showToast],
+    [account?.userId, showToast],
   )
 
   const handleToggleFavorite = useCallback(
     (profileId) => {
       const profile = allProfiles.find((p) => p.id === profileId)
-      setFavorites((prev) => {
-        const exists = prev.includes(profileId)
-        showToast(
-          exists
-            ? `Removed ${profile?.name || 'profile'} from favorites`
-            : `Starred ${profile?.name || 'profile'}`,
-        )
-        return exists ? prev.filter((id) => id !== profileId) : [...prev, profileId]
-      })
+      const exists = favorites.includes(profileId)
+      setFavorites((prev) =>
+        exists ? prev.filter((id) => id !== profileId) : [...prev, profileId],
+      )
+      if (dataService.isLive && account?.userId) {
+        const req = exists
+          ? dataService.removeFavorite(account.userId, profileId)
+          : dataService.addFavorite(account.userId, profileId)
+        req.catch(() => {})
+      }
+      showToast(
+        exists
+          ? `Removed ${profile?.name || 'profile'} from favorites`
+          : `Starred ${profile?.name || 'profile'}`,
+      )
     },
-    [showToast],
+    [allProfiles, favorites, account?.userId, showToast],
   )
 
   const handleStartCall = useCallback(
@@ -527,18 +740,24 @@ export default function App() {
       setBlockedIds((prev) => (prev.includes(profile.id) ? prev : [...prev, profile.id]))
       setSelectedProfile(null)
       if (activeMatchId === profile.id) setActiveMatchId(null)
+      if (dataService.isLive && account?.userId) {
+        dataService.addBlock(account.userId, profile.id).catch(() => {})
+      }
       showToast(`Blocked ${profile.name}`)
     },
-    [activeMatchId, showToast],
+    [activeMatchId, account?.userId, showToast],
   )
 
   const handleUnblock = useCallback(
     (profileId) => {
       const profile = allProfiles.find((p) => p.id === profileId)
       setBlockedIds((prev) => prev.filter((id) => id !== profileId))
+      if (dataService.isLive && account?.userId) {
+        dataService.removeBlock(account.userId, profileId).catch(() => {})
+      }
       showToast(profile ? `Unblocked ${profile.name}` : 'Unblocked')
     },
-    [showToast],
+    [allProfiles, account?.userId, showToast],
   )
 
   const blockedProfiles = useMemo(
@@ -549,9 +768,18 @@ export default function App() {
   const handleReport = useCallback(
     (profile) => {
       setSelectedProfile(null)
+      if (dataService.isLive && account?.userId) {
+        dataService
+          .submitReport({
+            reporterId: account.userId,
+            reportedId: profile.id,
+            reason: 'Reported from Conocer profile drawer',
+          })
+          .catch(() => {})
+      }
       showToast(`Report submitted for ${profile.name}. Thank you for keeping Conocer safe.`)
     },
-    [showToast],
+    [account?.userId, showToast],
   )
 
   const handleShareApp = useCallback(() => {
@@ -593,8 +821,19 @@ export default function App() {
 
       setTimeout(() => {
         setSwipes((prev) => ({ ...prev, [top.id]: direction }))
-        setHistory((prev) => [{ profileId: top.id, direction, mode: top.mode }, ...prev])
+        setHistory((prev) => [{ profileId: top.id, direction, mode: 'date' }, ...prev])
         setExitDirection(null)
+
+        if (dataService.isLive && account?.userId) {
+          dataService
+            .recordSwipe({
+              fromUser: account.userId,
+              toUser: top.id,
+              mode: 'date',
+              direction,
+            })
+            .catch(() => {})
+        }
 
         if (direction === 'right' || direction === 'super') {
           if (direction === 'super') showToast(`⚡ Super Spark sent to ${top.name}`)
@@ -605,24 +844,24 @@ export default function App() {
         }
       }, 170)
     },
-    [deck, ensureThread, showToast],
+    [deck, account?.userId, ensureThread, showToast],
   )
 
   const handleRewind = useCallback(() => {
-    const last = history.find((h) => h.mode === mode)
+    const last = history[0]
     if (!last) {
       showToast('Nothing to rewind yet')
       return
     }
-    setHistory((prev) => prev.filter((h) => h !== last))
+    setHistory((prev) => prev.slice(1))
     setSwipes((prev) => {
       const copy = { ...prev }
       delete copy[last.profileId]
       return copy
     })
-    const profile = PROFILES.find((p) => p.id === last.profileId)
+    const profile = allProfiles.find((p) => p.id === last.profileId)
     showToast(profile ? `Brought ${profile.name} back` : 'Profile restored')
-  }, [history, mode, showToast])
+  }, [history, allProfiles, showToast])
 
   // Keyboard shortcuts for Swipe view
   useEffect(() => {
@@ -656,10 +895,21 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tab, discoverView, matchModalProfile, selectedProfile, filtersOpen, handleSwipe, handleRewind])
+  }, [
+    tab,
+    discoverView,
+    matchModalProfile,
+    selectedProfile,
+    activeCall,
+    shareOpen,
+    legalModal.open,
+    filtersOpen,
+    handleSwipe,
+    handleRewind,
+  ])
 
   const handleLikeBack = (profileId) => {
-    const profile = PROFILES.find((p) => p.id === profileId)
+    const profile = allProfiles.find((p) => p.id === profileId)
     if (!profile) return
     setSwipes((prev) => ({ ...prev, [profileId]: 'right' }))
     ensureThread(profile)
@@ -732,7 +982,7 @@ export default function App() {
   }
 
   const handleUnmatch = (profileId) => {
-    const profile = PROFILES.find((p) => p.id === profileId)
+    const profile = allProfiles.find((p) => p.id === profileId)
     setMatches((prev) => prev.filter((m) => m.profileId !== profileId))
     if (activeMatchId === profileId) setActiveMatchId(null)
     showToast(profile ? `Removed ${profile.name}` : 'Removed')
@@ -782,42 +1032,55 @@ export default function App() {
     type,
     account: nextAccount,
     profileUpdates,
-    mode: nextMode,
   }) => {
-    setAccount(nextAccount)
-    const targetMode = nextMode || mode
-    if (nextMode) setMode(nextMode)
+    const isDifferentUser = account?.userId && nextAccount?.userId && account.userId !== nextAccount.userId
+    if (isDifferentUser) {
+      setSwipes({})
+      setHistory([])
+      setMatches([])
+      setTaps([])
+      setFavorites([])
+      setBlockedIds([])
+      setRemoteProfiles([])
+      setActiveMatchId(null)
+    }
 
+    setAccount(nextAccount)
+    const startingUser = isDifferentUser ? INITIAL_USER : user
     const baseUser =
-      type === 'signup' && profileUpdates ? { ...user, ...profileUpdates } : user
+      type === 'signup' && profileUpdates ? { ...startingUser, ...profileUpdates } : startingUser
     if (type === 'signup' && profileUpdates) {
       setUser(baseUser)
     }
 
+    let reactivated = false
+    const realLocation = userLocation?.source === 'gps' ? userLocation : null
     if (dataService.isLive && nextAccount.userId) {
       setActiveMatchId(null)
       try {
         if (type === 'login') {
           const existing = await dataService.fetchMyProfile(nextAccount.userId)
           if (existing) {
-            setUser((prev) => ({
-              ...prev,
-              ...normalizeRemoteProfile(existing),
-              showIdentityOnProfile: existing.show_identity_on_profile ?? true,
-              hideExactDistance: Boolean(existing.hide_exact_distance),
-              incognito: Boolean(existing.incognito),
-              hideFromContacts: Boolean(existing.hide_from_contacts),
-            }))
+            const wasDeactivated = Boolean(existing.incognito) && existing.online === false
+            if (wasDeactivated) {
+              await dataService.reactivateProfile(nextAccount.userId)
+              reactivated = true
+            }
+            setUser({
+              ...INITIAL_USER,
+              ...normalizeOwnProfile(existing),
+              ...(wasDeactivated ? { incognito: false, online: true } : {}),
+            })
           } else {
             await dataService.upsertProfile(nextAccount.userId, baseUser, {
-              mode: targetMode,
-              location: userLocation,
+              mode: 'date',
+              location: realLocation,
             })
           }
         } else {
           await dataService.upsertProfile(nextAccount.userId, baseUser, {
-            mode: targetMode,
-            location: userLocation,
+            mode: 'date',
+            location: realLocation,
           })
         }
       } catch (err) {
@@ -827,7 +1090,13 @@ export default function App() {
 
     setIsAuthenticated(true)
     setTab('discover')
-    showToast(type === 'signup' ? `Welcome to Conocer, ${profileUpdates?.name || 'friend'}!` : 'Signed in')
+    showToast(
+      reactivated
+        ? 'Welcome back — your account is active again!'
+        : type === 'signup'
+          ? `Welcome to Conocer, ${profileUpdates?.name || 'friend'}!`
+          : 'Signed in',
+    )
   }
 
   useEffect(() => {
@@ -835,35 +1104,44 @@ export default function App() {
     let active = true
     const syncSessionUser = async (sessionUser) => {
       setIsAuthenticated(true)
-      setAccount((prev) => ({
-        ...prev,
-        email: sessionUser.email || prev?.email,
-        userId: sessionUser.id,
-      }))
+      setAccount((prev) => {
+        if (prev?.userId && prev.userId !== sessionUser.id) {
+          setSwipes({})
+          setHistory([])
+          setMatches([])
+          setTaps([])
+          setFavorites([])
+          setBlockedIds([])
+          setRemoteProfiles([])
+          setActiveMatchId(null)
+        }
+        return {
+          ...prev,
+          email: sessionUser.email || prev?.email,
+          userId: sessionUser.id,
+        }
+      })
       try {
         const existing = await dataService.fetchMyProfile(sessionUser.id)
         if (!active) return
         if (existing) {
-          setUser((prev) => ({
-            ...prev,
-            ...normalizeRemoteProfile(existing),
-            showIdentityOnProfile: existing.show_identity_on_profile ?? true,
-            hideExactDistance: Boolean(existing.hide_exact_distance),
-            incognito: Boolean(existing.incognito),
-            hideFromContacts: Boolean(existing.hide_from_contacts),
-          }))
+          setUser({
+            ...INITIAL_USER,
+            ...normalizeOwnProfile(existing),
+          })
         } else {
           const meta = sessionUser.user_metadata || {}
-          await dataService.upsertProfile(
-            sessionUser.id,
-            {
-              ...user,
-              name: meta.name || user.name || 'Member',
-              age: meta.age || user.age || 24,
-              city: meta.city || user.city || '',
-            },
-            { mode, location: userLocation },
-          )
+          const freshProfile = {
+            ...INITIAL_USER,
+            name: meta.name || 'Member',
+            age: meta.age || 24,
+            city: meta.city || '',
+          }
+          setUser(freshProfile)
+          await dataService.upsertProfile(sessionUser.id, freshProfile, {
+            mode: 'date',
+            location: userLocation?.source === 'gps' ? userLocation : null,
+          })
         }
       } catch (err) {
         if (active) {
@@ -884,9 +1162,7 @@ export default function App() {
         return
       }
       if (event === 'SIGNED_OUT' || !session?.user) {
-        setIsAuthenticated(false)
-        setAccount(null)
-        setRemoteProfiles([])
+        resetLocalUserState()
         return
       }
       syncSessionUser(session.user)
@@ -898,13 +1174,48 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
+    const uid = account?.userId
+    if (dataService.isLive && uid) {
+      dataService.setOnlineStatus(uid, false).catch(() => {})
+    }
     authService.signOut().catch(() => {})
-    setIsAuthenticated(false)
-    setSelectedProfile(null)
-    setMatchModalProfile(null)
-    showToast('Logged out')
-  }
+    resetLocalUserState()
+    showToast('Logged out safely')
+  }, [account?.userId, resetLocalUserState, showToast])
+
+  const handleDeactivateAccount = useCallback(async () => {
+    const uid = account?.userId
+    if (dataService.isLive && uid) {
+      await dataService.deactivateProfile(uid)
+    }
+    await authService.signOut().catch(() => {})
+    resetLocalUserState()
+    showToast('Account deactivated. Log back in anytime to reactivate.')
+  }, [account?.userId, resetLocalUserState, showToast])
+
+  const handleDeleteAccount = useCallback(async () => {
+    const uid = account?.userId
+    if (dataService.isLive && uid) {
+      await dataService.deleteOwnProfile(uid)
+    }
+    await authService.signOut().catch(() => {})
+    resetLocalUserState()
+    showToast('Your account has been permanently deleted.')
+  }, [account?.userId, resetLocalUserState, showToast])
+
+  const handleUploadPhoto = useCallback(
+    async (dataUrl) => {
+      if (!dataService.isLive || !account?.userId) return null
+      try {
+        const publicUrl = await dataService.uploadPhoto(account.userId, dataUrl, 'avatars')
+        return publicUrl || null
+      } catch {
+        return null
+      }
+    },
+    [account?.userId],
+  )
 
   const receivedTapsCount = modeTaps.filter((t) => t.direction === 'received').length
 
@@ -913,13 +1224,8 @@ export default function App() {
     { id: 'taps', label: 'Taps', icon: Flame, badge: receivedTapsCount },
     { id: 'chats', label: 'Inbox', icon: MessageCircle, badge: unreadCount },
     { id: 'profile', label: 'Me', icon: User },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ]
-
-  const modeIcons = {
-    date: Flame,
-    friends: Users,
-    network: Briefcase,
-  }
 
   if (!isAuthenticated || recoveryMode) {
     return (
@@ -964,42 +1270,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* Mode Switcher */}
-          <div className="mt-5 rounded-2xl bg-[#FAF6F0] p-1 ring-1 ring-black/6">
-            {Object.values(MODES).map((m) => {
-              const Icon = modeIcons[m.id]
-              const active = mode === m.id
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMode(m.id)
-                    setActiveMatchId(null)
-                    setQuickFilter('all')
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                    active ? 'bg-white text-[#1F1B18] shadow-xs' : 'text-[#6E655E] hover:text-[#1F1B18]'
-                  }`}
-                >
-                  <Icon
-                    className="h-4 w-4"
-                    style={active ? { color: m.accentDeep } : undefined}
-                  />
-                  <span>{m.label}</span>
-                  {active && (
-                    <span
-                      className="ml-auto h-2 w-2 rounded-full"
-                      style={{ backgroundColor: m.accent }}
-                    />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-
           {/* Primary Navigation */}
-          <nav className="mt-5 space-y-1">
+          <nav className="mt-6 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon
               const active = tab === item.id
@@ -1068,32 +1340,43 @@ export default function App() {
             Share Conocer
           </button>
 
-          {/* Current User Mini Profile */}
-          <button
-            type="button"
-            onClick={() => setTab('profile')}
-            className="flex w-full items-center gap-3 rounded-2xl bg-[#FAF6F0] p-2.5 text-left ring-1 ring-black/6 transition hover:ring-black/15"
-          >
-            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-white">
-              <AvatarImage
-                src={user.photos[0]}
-                name={user.name}
-                fallbackGradient={user.fallbackGradient}
-                className="h-full w-full"
-              />
-              {user.online && (
-                <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#2F7D63]" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-[#1F1B18]">
-                {user.name}, {user.age}
-              </p>
-              <p className="truncate text-[10px] font-semibold" style={{ color: modeConfig.textAccent }}>
-                {user.rightNowStatus || (user.online ? 'Online now' : 'Offline')}
-              </p>
-            </div>
-          </button>
+          {/* Current User Mini Profile + quick Logout */}
+          <div className="flex items-center gap-2 rounded-2xl bg-[#FAF6F0] p-2 ring-1 ring-black/6">
+            <button
+              type="button"
+              onClick={() => setTab('profile')}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition hover:opacity-85"
+            >
+              <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full ring-2 ring-white">
+                <AvatarImage
+                  src={user.photos[0]}
+                  name={user.name}
+                  fallbackGradient={user.fallbackGradient}
+                  className="h-full w-full"
+                />
+                {user.online && (
+                  <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-[#2F7D63]" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-[#1F1B18]">
+                  {user.name || 'You'}{user.age ? `, ${user.age}` : ''}
+                </p>
+                <p className="truncate text-[10px] font-semibold" style={{ color: modeConfig.textAccent }}>
+                  {user.rightNowStatus || (user.online ? 'Online now' : 'Offline')}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Log out"
+              aria-label="Log out"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-[#6E655E] ring-1 ring-black/6 transition hover:bg-[#E05A47]/10 hover:text-[#B43B2A]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1168,6 +1451,16 @@ export default function App() {
               <Share2 className="h-3.5 w-3.5" style={{ color: modeConfig.textAccent }} />
             </button>
 
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Log out"
+              title="Log out"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#6E655E] shadow-2xs ring-1 ring-black/8 transition hover:bg-[#E05A47]/10 hover:text-[#B43B2A] md:hidden"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+
             {tab === 'discover' ? (
               <button
                 type="button"
@@ -1193,30 +1486,6 @@ export default function App() {
             )}
           </div>
         </header>
-
-        {/* Mobile Mode Switch Strip */}
-        <div className="flex shrink-0 items-center gap-1.5 border-b border-black/6 bg-white/70 px-4 py-2 md:hidden">
-          {Object.values(MODES).map((m) => {
-            const active = mode === m.id
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setMode(m.id)
-                  setActiveMatchId(null)
-                  setQuickFilter('all')
-                }}
-                className={`flex-1 rounded-full py-1.5 text-xs font-bold transition ${
-                  active ? 'shadow-xs' : 'bg-[#FAF6F0] text-[#6E655E]'
-                }`}
-                style={active ? { backgroundColor: m.accentDeep, color: m.accentInk } : undefined}
-              >
-                {m.label}
-              </button>
-            )
-          })}
-        </div>
 
         {/* Active View */}
         <main className="relative min-h-0 flex-1 overflow-hidden px-3 py-3 pb-20 md:px-6 md:py-4 md:pb-4">
@@ -1424,23 +1693,61 @@ export default function App() {
               >
                 <ProfileView
                   user={user}
+                  modeConfig={modeConfig}
+                  onUpdateUser={(nextUser) => {
+                    setUser(nextUser)
+                    if (isLiveUser && account?.userId) {
+                      dataService
+                        .upsertProfile(account.userId, nextUser, {
+                          mode: 'date',
+                          location: userLocation?.source === 'gps' ? userLocation : null,
+                        })
+                        .catch((err) => {
+                          showToast(`Save failed: ${err?.message || 'check database'}`)
+                        })
+                    }
+                  }}
+                  onUploadPhoto={handleUploadPhoto}
+                  onShareApp={handleShareApp}
+                  onShareProfile={() => handleShareProfile(user)}
+                  onOpenSettings={() => setTab('settings')}
+                  onLogout={handleLogout}
+                />
+              </motion.div>
+            )}
+
+            {tab === 'settings' && (
+              <motion.div
+                key="settings"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="mx-auto h-full max-w-5xl"
+              >
+                <SettingsView
+                  user={user}
+                  account={account}
                   blockedProfiles={blockedProfiles}
                   modeConfig={modeConfig}
                   onUpdateUser={(nextUser) => {
                     setUser(nextUser)
                     if (isLiveUser && account?.userId) {
                       dataService
-                        .upsertProfile(account.userId, nextUser, { mode, location: userLocation })
+                        .upsertProfile(account.userId, nextUser, {
+                          mode: 'date',
+                          location: userLocation?.source === 'gps' ? userLocation : null,
+                        })
                         .catch((err) => {
                           showToast(`Save failed: ${err?.message || 'check database'}`)
                         })
                     }
                   }}
                   onUnblock={handleUnblock}
-                  onShareApp={handleShareApp}
-                  onShareProfile={() => handleShareProfile(user)}
                   onOpenLegal={(tabName) => setLegalModal({ open: true, tab: tabName })}
                   onLogout={handleLogout}
+                  onDeactivateAccount={handleDeactivateAccount}
+                  onDeleteAccount={handleDeleteAccount}
                 />
               </motion.div>
             )}
@@ -1449,7 +1756,7 @@ export default function App() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-black/8 bg-white/94 px-2 py-2 backdrop-blur-md md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-black/8 bg-white/94 px-1 py-2 backdrop-blur-md md:hidden">
         {navItems.map((item) => {
           const Icon = item.icon
           const active = tab === item.id
@@ -1458,7 +1765,7 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className="relative flex flex-col items-center gap-0.5 px-4 py-1"
+              className="relative flex flex-col items-center gap-0.5 px-2.5 py-1"
             >
               <Icon
                 className="h-5 w-5 transition"
