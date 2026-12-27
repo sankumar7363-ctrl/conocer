@@ -1240,11 +1240,15 @@ export default function App() {
             if (wasDeactivated) {
               await dataService.reactivateProfile(nextAccount.userId)
               reactivated = true
+            } else {
+              // Always mark user online in Supabase when signing back in
+              await dataService.setOnlineStatus(nextAccount.userId, true).catch(() => {})
             }
             setUser({
               ...INITIAL_USER,
               ...normalizeOwnProfile(existing),
-              ...(wasDeactivated ? { incognito: false, online: true } : {}),
+              online: true,
+              ...(wasDeactivated ? { incognito: false } : {}),
             })
           } else {
             await dataService.upsertProfile(nextAccount.userId, baseUser, {
@@ -1300,9 +1304,13 @@ export default function App() {
         const existing = await dataService.fetchMyProfile(sessionUser.id)
         if (!active) return
         if (existing) {
+          if (!existing.incognito && existing.online === false) {
+            dataService.setOnlineStatus(sessionUser.id, true).catch(() => {})
+          }
           setUser({
             ...INITIAL_USER,
             ...normalizeOwnProfile(existing),
+            online: existing.incognito ? Boolean(existing.online) : true,
           })
         } else {
           const meta = sessionUser.user_metadata || {}
@@ -1348,6 +1356,26 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Keep live presence (online + last_active) synced while app tab is active
+  useEffect(() => {
+    if (!isAuthenticated || !isLiveUser || !account?.userId || user.incognito) return undefined
+    const uid = account.userId
+    const ping = () => {
+      if (document.visibilityState === 'visible') {
+        dataService.setOnlineStatus(uid, Boolean(user.online)).catch(() => {})
+      }
+    }
+    ping()
+    const timer = setInterval(ping, 60000)
+    window.addEventListener('focus', ping)
+    document.addEventListener('visibilitychange', ping)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', ping)
+      document.removeEventListener('visibilitychange', ping)
+    }
+  }, [isAuthenticated, isLiveUser, account?.userId, user.incognito, user.online])
 
   const handleLogout = useCallback(() => {
     const uid = account?.userId
