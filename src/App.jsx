@@ -35,6 +35,7 @@ import AuthPage from './components/AuthPage'
 import CallModal from './components/CallModal'
 import ShareModal from './components/ShareModal'
 import LegalModal from './components/LegalModal'
+import LocationPromptModal from './components/LocationPromptModal'
 import AvatarImage from './components/AvatarImage'
 import { shareLink } from './utils/shareApp'
 import { authService } from './lib/authService'
@@ -111,6 +112,8 @@ export default function App() {
       : { lat: null, lng: null, source: 'none' },
   )
   const [locating, setLocating] = useState(false)
+  const [locationPromptDismissed, setLocationPromptDismissed] = useState(false)
+  const [locationError, setLocationError] = useState('')
   const [remoteProfiles, setRemoteProfiles] = useState([])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [exitDirection, setExitDirection] = useState(null)
@@ -445,9 +448,11 @@ export default function App() {
 
   const handleEnableLocation = useCallback(async () => {
     setLocating(true)
+    setLocationError('')
     try {
       const coords = await requestUserLocation({ fuzzMeters: 100 })
       setUserLocation(coords)
+      setLocationPromptDismissed(false)
       if (dataService.isLive && account?.userId) {
         try {
           await dataService.updateLocation(account.userId, coords.lat, coords.lng)
@@ -459,11 +464,32 @@ export default function App() {
         showToast('Live GPS enabled — distances updated (fuzzed for privacy)')
       }
     } catch (err) {
-      showToast(err.message || 'Could not access location.')
+      const msg = err.message || 'Could not access location.'
+      setLocationError(msg)
+      showToast(msg)
     } finally {
       setLocating(false)
     }
   }, [account?.userId, showToast])
+
+  // Auto-sync GPS silently if browser already granted permission
+  useEffect(() => {
+    if (!isAuthenticated || userLocation?.source === 'gps') return undefined
+    let active = true
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((res) => {
+          if (active && res.state === 'granted') {
+            handleEnableLocation()
+          }
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, userLocation?.source, handleEnableLocation])
 
   // All profiles come strictly from Supabase
   const allProfiles = remoteProfiles
@@ -939,13 +965,28 @@ export default function App() {
       timestamp: Date.now(),
     }
 
-    setMatches((prev) =>
-      prev.map((m) =>
+    setMatches((prev) => {
+      const exists = prev.some((m) => m.profileId === profileId)
+      if (!exists) {
+        return [
+          {
+            profileId,
+            mode: 'date',
+            matchedAt: Date.now(),
+            expiresAt: Date.now() + 1000 * 60 * 60 * 24,
+            extended: true,
+            unread: false,
+            messages: [msg],
+          },
+          ...prev,
+        ]
+      }
+      return prev.map((m) =>
         m.profileId === profileId
           ? { ...m, messages: [...m.messages, msg], unread: false }
           : m,
-      ),
-    )
+      )
+    })
 
     if (matchModalProfile?.id === profileId) {
       setMatchModalProfile(null)
@@ -968,6 +1009,44 @@ export default function App() {
           showToast(`Message failed: ${err?.message || 'check connection'}`)
         })
     }
+  }
+
+  const handleForwardMessage = (message, recipientIds) => {
+    if (!message || !Array.isArray(recipientIds) || recipientIds.length === 0) return
+    const extras = {}
+    if (message.image) extras.image = message.image
+    if (message.spot) extras.spot = message.spot
+    extras.forwarded = true
+
+    recipientIds.forEach((rid) => {
+      handleSendMessage(rid, message.text || '', extras)
+    })
+
+    if (recipientIds.length === 1) {
+      const target = allProfiles.find((p) => p.id === recipientIds[0])
+      showToast(target ? `Forwarded to ${target.name}` : 'Message forwarded')
+    } else {
+      showToast(`Forwarded to ${recipientIds.length} people`)
+    }
+  }
+
+  const handleToggleReaction = (profileId, messageId, emoji = '❤️') => {
+    setMatches((prev) =>
+      prev.map((m) => {
+        if (m.profileId !== profileId) return m
+        return {
+          ...m,
+          messages: m.messages.map((msg) => {
+            if (msg.id !== messageId) return msg
+            const current = msg.reaction || ''
+            return {
+              ...msg,
+              reaction: current === emoji ? '' : emoji,
+            }
+          }),
+        }
+      }),
+    )
   }
 
   const handleExtendMatch = (profileId) => {
@@ -1248,7 +1327,7 @@ export default function App() {
   }
 
   return (
-    <div className="bg-grid-dark flex h-screen w-full overflow-hidden text-[#1F1B18]">
+    <div className="bg-grid-dark flex h-[100dvh] w-full overflow-hidden text-[#1F1B18]">
       {/* Desktop Sidebar */}
       <aside className="hidden w-[252px] shrink-0 flex-col justify-between border-r border-black/6 bg-white/78 p-5 backdrop-blur-md md:flex">
         <div>
@@ -1383,7 +1462,11 @@ export default function App() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-black/6 bg-white/75 px-4 py-3 backdrop-blur-md md:px-6">
+        <header
+          className={`shrink-0 items-center justify-between gap-2 border-b border-black/6 bg-white/75 px-4 py-3 backdrop-blur-md md:px-6 ${
+            tab === 'chats' && activeMatchId ? 'hidden md:flex' : 'flex'
+          }`}
+        >
           <div className="flex items-center gap-2 md:hidden">
             <div
               className="flex h-8 w-8 items-center justify-center rounded-xl"
@@ -1488,7 +1571,15 @@ export default function App() {
         </header>
 
         {/* Active View */}
-        <main className="relative min-h-0 flex-1 overflow-hidden px-3 py-3 pb-20 md:px-6 md:py-4 md:pb-4">
+        <main
+          className={`relative min-h-0 flex-1 overflow-hidden ${
+            tab === 'chats'
+              ? activeMatchId
+                ? 'p-0 md:px-6 md:py-4'
+                : 'p-0 pb-[64px] md:px-6 md:py-4 md:pb-4'
+              : 'px-3 py-3 pb-20 md:px-6 md:py-4 md:pb-4'
+          }`}
+        >
           <AnimatePresence mode="wait">
             {tab === 'discover' && discoverView === 'grid' && (
               <motion.div
@@ -1660,11 +1751,11 @@ export default function App() {
             {tab === 'chats' && (
               <motion.div
                 key={`chats-${mode}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-                className="mx-auto h-full max-w-6xl"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="mx-auto h-full w-full md:max-w-6xl"
               >
                 <ChatView
                   matches={modeMatches}
@@ -1675,6 +1766,8 @@ export default function App() {
                   modeConfig={modeConfig}
                   onSelectMatch={handleSelectMatch}
                   onSendMessage={handleSendMessage}
+                  onForwardMessage={handleForwardMessage}
+                  onToggleReaction={handleToggleReaction}
                   onStartCall={handleStartCall}
                   onExtendMatch={handleExtendMatch}
                   onUnmatch={handleUnmatch}
@@ -1756,7 +1849,11 @@ export default function App() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-black/8 bg-white/94 px-1 py-2 backdrop-blur-md md:hidden">
+      <nav
+        className={`fixed inset-x-0 bottom-0 z-30 items-center justify-around border-t border-black/8 bg-white/94 px-1 py-2 backdrop-blur-md md:hidden ${
+          tab === 'chats' && activeMatchId ? 'hidden' : 'flex'
+        }`}
+      >
         {navItems.map((item) => {
           const Icon = item.icon
           const active = tab === item.id
@@ -1841,6 +1938,15 @@ export default function App() {
         initialTab={legalModal.tab}
         modeConfig={modeConfig}
         onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
+      />
+
+      <LocationPromptModal
+        open={isAuthenticated && !recoveryMode && userLocation?.source !== 'gps' && !locationPromptDismissed}
+        locating={locating}
+        error={locationError}
+        modeConfig={modeConfig}
+        onEnableLocation={handleEnableLocation}
+        onDismiss={() => setLocationPromptDismissed(true)}
       />
 
       <FiltersModal

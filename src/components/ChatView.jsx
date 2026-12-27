@@ -3,10 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion'
 import {
   ArrowLeft,
   BadgeCheck,
+  Check,
   CheckCheck,
   Clock,
+  Download,
+  Forward,
+  Heart,
   ImagePlus,
   MapPin,
+  Maximize2,
   MoreVertical,
   Phone,
   Search,
@@ -16,12 +21,16 @@ import {
   Sparkles,
   UserX,
   Video,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { MEETUP_SPOTS, formatDistance } from '../data/profiles'
 import AvatarImage from './AvatarImage'
 import { compressImageFile } from '../utils/compressImage'
 
 const QUICK_EMOJIS = ['😊', '☕', '🔥', '👋', '✨', '😂', '💛', '🍷', '🎶', '🙌', '🌿', '💫']
+const REACTION_CHOICES = ['❤️', '🔥', '😂', '😮', '👍']
 
 function formatTimeLeft(expiresAt) {
   const diff = Math.max(0, expiresAt - Date.now())
@@ -44,6 +53,8 @@ export default function ChatView({
   modeConfig,
   onSelectMatch,
   onSendMessage,
+  onForwardMessage,
+  onToggleReaction,
   onStartCall,
   onExtendMatch,
   onUnmatch,
@@ -53,6 +64,12 @@ export default function ChatView({
   const [menuOpen, setMenuOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [spotOpen, setSpotOpen] = useState(false)
+  const [lightboxMsg, setLightboxMsg] = useState(null)
+  const [lightboxZoomed, setLightboxZoomed] = useState(false)
+  const [forwardMsg, setForwardMsg] = useState(null)
+  const [forwardSearch, setForwardSearch] = useState('')
+  const [forwardTargets, setForwardTargets] = useState([])
+  const [reactionPickerId, setReactionPickerId] = useState(null)
   const messagesEndRef = useRef(null)
   const imageInputRef = useRef(null)
 
@@ -87,7 +104,57 @@ export default function ChatView({
     setMenuOpen(false)
     setEmojiOpen(false)
     setSpotOpen(false)
+    setReactionPickerId(null)
   }, [activeMatchId])
+
+  useEffect(() => {
+    if (!lightboxMsg && !forwardMsg) return undefined
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setLightboxMsg(null)
+        setLightboxZoomed(false)
+        setForwardMsg(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lightboxMsg, forwardMsg])
+
+  // Keep lightbox message reaction state synced with latest match messages
+  const liveLightboxMsg =
+    lightboxMsg && activeMatch
+      ? activeMatch.messages.find((m) => m.id === lightboxMsg.id) || lightboxMsg
+      : lightboxMsg
+
+  const openForwardModal = (msg) => {
+    setForwardMsg(msg)
+    setForwardSearch('')
+    setForwardTargets([])
+    setReactionPickerId(null)
+  }
+
+  const toggleForwardTarget = (profileId) => {
+    setForwardTargets((prev) =>
+      prev.includes(profileId) ? prev.filter((id) => id !== profileId) : [...prev, profileId],
+    )
+  }
+
+  const handleConfirmForward = () => {
+    if (!forwardMsg || forwardTargets.length === 0) return
+    onForwardMessage?.(forwardMsg, forwardTargets)
+    setForwardMsg(null)
+    setForwardTargets([])
+  }
+
+  const forwardCandidates = profiles.filter((p) => {
+    if (!forwardSearch.trim()) return true
+    const q = forwardSearch.toLowerCase()
+    return (
+      (p.name || '').toLowerCase().includes(q) ||
+      (p.city || '').toLowerCase().includes(q) ||
+      (p.role || '').toLowerCase().includes(q)
+    )
+  })
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -116,7 +183,7 @@ export default function ChatView({
   }
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden rounded-[28px] bg-white/92 text-[#1F1B18] shadow-[0_20px_50px_-24px_rgba(31,27,24,0.18)] ring-1 ring-black/6 backdrop-blur-xs">
+    <div className="flex h-full min-h-0 overflow-hidden rounded-none bg-white/95 text-[#1F1B18] md:rounded-[28px] md:bg-white/92 md:shadow-[0_20px_50px_-24px_rgba(31,27,24,0.18)] md:ring-1 md:ring-black/6 md:backdrop-blur-xs">
       {/* Left rail */}
       <div
         className={`flex w-full flex-col border-r border-black/6 md:w-[330px] lg:w-[360px] ${
@@ -272,8 +339,12 @@ export default function ChatView({
         </div>
       </div>
 
-      {/* Thread pane */}
-      <div className={`relative flex flex-1 flex-col bg-[#FAF6F0]/55 ${activeMatch ? 'flex' : 'hidden md:flex'}`}>
+      {/* Thread pane — full-width & full-height on mobile when a conversation is open */}
+      <div
+        className={`relative min-h-0 flex-1 flex-col bg-[#FAF6F0] md:bg-[#FAF6F0]/55 ${
+          activeMatch ? 'flex h-full w-full' : 'hidden md:flex'
+        }`}
+      >
         {!activeMatch ? (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
             <div
@@ -296,7 +367,8 @@ export default function ChatView({
                 <button
                   type="button"
                   onClick={() => onSelectMatch(null)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[#6E655E] hover:bg-black/5 md:hidden"
+                  aria-label="Back to inbox"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#1F1B18] hover:bg-black/5 md:hidden"
                 >
                   <ArrowLeft className="h-5 w-5" />
                 </button>
@@ -464,64 +536,179 @@ export default function ChatView({
                   )
                 }
                 const mine = msg.sender === 'me'
+                const liked = msg.reaction === '❤️'
                 return (
                   <motion.div
                     key={msg.id}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
+                    className={`group relative flex items-end gap-1.5 ${
+                      mine ? 'flex-row-reverse justify-start' : 'flex-row justify-start'
+                    } ${msg.reaction ? 'mb-3' : ''}`}
                   >
-                    <div
-                      className={`max-w-[78%] overflow-hidden rounded-2xl text-[13.5px] leading-relaxed shadow-2xs ${
-                        mine
-                          ? 'rounded-br-md text-white'
-                          : 'rounded-bl-md bg-white text-[#1F1B18] ring-1 ring-black/6'
-                      }`}
-                      style={
-                        mine
-                          ? { backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }
-                          : undefined
-                      }
-                    >
-                      {msg.image && (
-                        <img
-                          src={msg.image}
-                          alt="Shared in chat"
-                          className="max-h-60 w-full object-cover"
-                        />
-                      )}
-
-                      {msg.spot ? (
-                        <div className="p-3">
+                    <div className="relative max-w-[78%]">
+                      <div
+                        onDoubleClick={() => onToggleReaction?.(activeMatch.profileId, msg.id, '❤️')}
+                        className={`overflow-hidden rounded-2xl text-[13.5px] leading-relaxed shadow-2xs select-text ${
+                          mine
+                            ? 'rounded-br-md text-white'
+                            : 'rounded-bl-md bg-white text-[#1F1B18] ring-1 ring-black/6'
+                        }`}
+                        style={
+                          mine
+                            ? { backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }
+                            : undefined
+                        }
+                      >
+                        {msg.forwarded && (
                           <div
-                            className={`rounded-xl p-3 ${
-                              mine ? 'bg-white/18 text-white' : 'bg-[#FAF6F0] text-[#1F1B18]'
+                            className={`flex items-center gap-1 px-3.5 pt-2 text-[10px] font-semibold italic ${
+                              mine ? 'text-white/80' : 'text-[#8B8179]'
                             }`}
                           >
-                            <p className="flex items-center gap-1.5 text-xs font-extrabold">
-                              <MapPin className="h-3.5 w-3.5" />
-                              {msg.spot.name}
-                            </p>
-                            <p className={`mt-0.5 text-[11px] ${mine ? 'text-white/85' : 'text-[#6E655E]'}`}>
-                              {msg.spot.area} · {msg.spot.note}
-                            </p>
+                            <Forward className="h-3 w-3" />
+                            Forwarded
                           </div>
-                          <p className="mt-2 px-0.5 text-xs font-medium">{msg.text}</p>
+                        )}
+
+                        {msg.image && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLightboxZoomed(false)
+                              setLightboxMsg(msg)
+                            }}
+                            aria-label="Open photo preview"
+                            className="group/img relative block w-full cursor-zoom-in overflow-hidden bg-black/5 text-left"
+                          >
+                            <img
+                              src={msg.image}
+                              alt="Shared in chat"
+                              className="max-h-60 w-full object-cover transition duration-300 group-hover/img:scale-[1.02]"
+                            />
+                            <span className="pointer-events-none absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#16120F]/55 text-white opacity-90 backdrop-blur-xs transition group-hover/img:bg-[#16120F]/80 sm:opacity-0 sm:group-hover/img:opacity-100">
+                              <Maximize2 className="h-3.5 w-3.5" />
+                            </span>
+                          </button>
+                        )}
+
+                        {msg.spot ? (
+                          <div className="p-3">
+                            <div
+                              className={`rounded-xl p-3 ${
+                                mine ? 'bg-white/18 text-white' : 'bg-[#FAF6F0] text-[#1F1B18]'
+                              }`}
+                            >
+                              <p className="flex items-center gap-1.5 text-xs font-extrabold">
+                                <MapPin className="h-3.5 w-3.5" />
+                                {msg.spot.name}
+                              </p>
+                              <p className={`mt-0.5 text-[11px] ${mine ? 'text-white/85' : 'text-[#6E655E]'}`}>
+                                {msg.spot.area} · {msg.spot.note}
+                              </p>
+                            </div>
+                            <p className="mt-2 px-0.5 text-xs font-medium">{msg.text}</p>
+                          </div>
+                        ) : (
+                          <div className="px-4 py-2.5">
+                            <p>{msg.text}</p>
+                          </div>
+                        )}
+
+                        <div
+                          className={`flex items-center gap-1 px-4 pb-2 text-[10px] ${
+                            mine ? 'justify-end text-white/80' : 'text-[#9A9189]'
+                          }`}
+                        >
+                          <span>{formatMessageTime(msg.timestamp)}</span>
+                          {mine && <CheckCheck className="h-3.5 w-3.5" />}
                         </div>
-                      ) : (
-                        <div className="px-4 py-2.5">
-                          <p>{msg.text}</p>
-                        </div>
+                      </div>
+
+                      {/* Reaction badge */}
+                      {msg.reaction && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleReaction?.(activeMatch.profileId, msg.id, msg.reaction)}
+                          aria-label="Remove reaction"
+                          className={`absolute -bottom-3 ${
+                            mine ? 'left-2' : 'right-2'
+                          } inline-flex items-center justify-center rounded-full bg-white px-2 py-0.5 text-xs shadow-md ring-1 ring-black/10 transition hover:scale-110`}
+                        >
+                          {msg.reaction}
+                        </button>
                       )}
 
-                      <div
-                        className={`flex items-center gap-1 px-4 pb-2 text-[10px] ${
-                          mine ? 'justify-end text-white/80' : 'text-[#9A9189]'
+                      {/* Reaction emoji popover */}
+                      <AnimatePresence>
+                        {reactionPickerId === msg.id && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: 4, scale: 0.92 }}
+                            className={`absolute -top-10 z-20 flex items-center gap-0.5 rounded-full bg-white px-1.5 py-1 shadow-xl ring-1 ring-black/10 ${
+                              mine ? 'right-0' : 'left-0'
+                            }`}
+                          >
+                            {REACTION_CHOICES.map((em) => (
+                              <button
+                                key={em}
+                                type="button"
+                                onClick={() => {
+                                  onToggleReaction?.(activeMatch.profileId, msg.id, em)
+                                  setReactionPickerId(null)
+                                }}
+                                className={`flex h-7 w-7 items-center justify-center rounded-full text-sm transition hover:scale-125 hover:bg-[#FAF6F0] ${
+                                  msg.reaction === em ? 'bg-[#F4A922]/20' : ''
+                                }`}
+                              >
+                                {em}
+                              </button>
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* Message action buttons (Like / React / Forward) */}
+                    <div className="mb-1 flex shrink-0 items-center gap-1 opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => onToggleReaction?.(activeMatch.profileId, msg.id, '❤️')}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setReactionPickerId((cur) => (cur === msg.id ? null : msg.id))
+                        }}
+                        aria-label={liked ? 'Unlike message' : 'Like message'}
+                        title="Like (double-tap message)"
+                        className={`flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-2xs ring-1 ring-black/8 transition hover:scale-110 ${
+                          liked ? 'text-[#E05A47]' : 'text-[#8B8179] hover:text-[#E05A47]'
                         }`}
                       >
-                        <span>{formatMessageTime(msg.timestamp)}</span>
-                        {mine && <CheckCheck className="h-3.5 w-3.5" />}
-                      </div>
+                        <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReactionPickerId((cur) => (cur === msg.id ? null : msg.id))
+                        }
+                        aria-label="React to message"
+                        title="React"
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#8B8179] shadow-2xs ring-1 ring-black/8 transition hover:scale-110 hover:text-[#1F1B18]"
+                      >
+                        <Smile className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openForwardModal(msg)}
+                        aria-label="Forward message"
+                        title="Forward"
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#8B8179] shadow-2xs ring-1 ring-black/8 transition hover:scale-110 hover:text-[#1F1B18]"
+                      >
+                        <Forward className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </motion.div>
                 )
@@ -597,7 +784,7 @@ export default function ChatView({
             {/* Composer */}
             <form
               onSubmit={handleSubmit}
-              className="flex items-center gap-1.5 border-t border-black/6 bg-white/94 p-3 backdrop-blur-xs"
+              className="flex shrink-0 items-center gap-1.5 border-t border-black/6 bg-white/95 px-2.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-xs md:p-3"
             >
               <button
                 type="button"
@@ -664,6 +851,262 @@ export default function ChatView({
           </>
         )}
       </div>
+
+      {/* Fullscreen Photo Lightbox Modal */}
+      <AnimatePresence>
+        {liveLightboxMsg?.image && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              setLightboxMsg(null)
+              setLightboxZoomed(false)
+            }}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#120F0C]/92 p-4 backdrop-blur-md"
+          >
+            {/* Lightbox top bar */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex w-full max-w-4xl items-center justify-between gap-2 text-white"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold">
+                  {liveLightboxMsg.sender === 'me'
+                    ? 'You'
+                    : activeMatch?.profile?.name || 'Photo'}
+                </p>
+                <p className="text-[11px] text-white/65">
+                  {formatMessageTime(liveLightboxMsg.timestamp)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLightboxZoomed((z) => !z)}
+                  aria-label={lightboxZoomed ? 'Zoom out' : 'Zoom in'}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xs transition hover:bg-white/25"
+                >
+                  {lightboxZoomed ? <ZoomOut className="h-4 w-4" /> : <ZoomIn className="h-4 w-4" />}
+                </button>
+                <a
+                  href={liveLightboxMsg.image}
+                  download={`conocer-photo-${liveLightboxMsg.id}.jpg`}
+                  aria-label="Download photo"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/14 text-white backdrop-blur-xs transition hover:bg-white/25"
+                >
+                  <Download className="h-4 w-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLightboxMsg(null)
+                    setLightboxZoomed(false)
+                  }}
+                  aria-label="Close photo preview"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/18 text-white backdrop-blur-xs transition hover:bg-white/30"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Image container */}
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto py-4">
+              <motion.img
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: lightboxZoomed ? 1.6 : 1, opacity: 1 }}
+                exit={{ scale: 0.94, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setLightboxZoomed((z) => !z)
+                }}
+                src={liveLightboxMsg.image}
+                alt="Expanded chat photo"
+                className={`max-h-[76vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl ${
+                  lightboxZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
+                }`}
+              />
+            </div>
+
+            {/* Bottom actions: Like + Forward */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center gap-3 rounded-full bg-white/12 px-4 py-2 text-white backdrop-blur-md"
+            >
+              {activeMatch && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onToggleReaction?.(activeMatch.profileId, liveLightboxMsg.id, '❤️')
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                    liveLightboxMsg.reaction === '❤️'
+                      ? 'bg-[#E05A47] text-white'
+                      : 'bg-white/12 text-white hover:bg-white/22'
+                  }`}
+                >
+                  <Heart
+                    className={`h-3.5 w-3.5 ${
+                      liveLightboxMsg.reaction === '❤️' ? 'fill-current' : ''
+                    }`}
+                  />
+                  {liveLightboxMsg.reaction === '❤️' ? 'Liked' : 'Like photo'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = liveLightboxMsg
+                  setLightboxMsg(null)
+                  setLightboxZoomed(false)
+                  openForwardModal(target)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/22"
+              >
+                <Forward className="h-3.5 w-3.5" />
+                Forward
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Forward Message Modal */}
+      <AnimatePresence>
+        {forwardMsg && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setForwardMsg(null)}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-[#181310]/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          >
+            <motion.div
+              initial={{ y: 36, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 24, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-[#FAF6F0] text-[#1F1B18] shadow-2xl ring-1 ring-black/8 sm:rounded-[28px]"
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-black/6 bg-white/85 px-5 py-4">
+                <div className="flex items-center gap-2">
+                  <Forward className="h-4.5 w-4.5" style={{ color: modeConfig.textAccent }} />
+                  <h3 className="font-display text-xl font-semibold">Forward Message</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setForwardMsg(null)}
+                  aria-label="Close forward dialog"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF6F0] text-[#6E655E] ring-1 ring-black/8"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Message preview */}
+              <div className="shrink-0 border-b border-black/6 bg-white/60 px-5 py-3">
+                <div className="flex items-center gap-3 rounded-2xl bg-[#FAF6F0] p-2.5 ring-1 ring-black/6">
+                  {forwardMsg.image && (
+                    <img
+                      src={forwardMsg.image}
+                      alt="Preview"
+                      className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                    />
+                  )}
+                  <p className="line-clamp-2 text-xs font-medium text-[#3A332D]">
+                    {forwardMsg.spot
+                      ? `📍 ${forwardMsg.spot.name} — ${forwardMsg.text}`
+                      : forwardMsg.text || 'Shared photo'}
+                  </p>
+                </div>
+
+                <div className="relative mt-3">
+                  <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[#9A9189]" />
+                  <input
+                    type="text"
+                    value={forwardSearch}
+                    onChange={(e) => setForwardSearch(e.target.value)}
+                    placeholder="Search people to forward to…"
+                    className="w-full rounded-full bg-white py-2 pr-4 pl-9 text-xs text-[#1F1B18] ring-1 ring-black/8 placeholder:text-[#9A9189] focus:ring-2 focus:ring-[#F4A922] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Recipient list */}
+              <div className="flex-1 space-y-1.5 overflow-y-auto px-4 py-3">
+                {forwardCandidates.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#8B8179]">
+                    No members available to forward this message to yet.
+                  </p>
+                ) : (
+                  forwardCandidates.map((person) => {
+                    const selected = forwardTargets.includes(person.id)
+                    return (
+                      <button
+                        key={person.id}
+                        type="button"
+                        onClick={() => toggleForwardTarget(person.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl p-2.5 text-left transition ${
+                          selected
+                            ? 'bg-white shadow-xs ring-2 ring-[#F4A922]'
+                            : 'bg-white/75 ring-1 ring-black/6 hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full ring-1 ring-black/8">
+                            <AvatarImage
+                              src={person.photos[0]}
+                              name={person.name}
+                              fallbackGradient={person.fallbackGradient}
+                              className="h-full w-full"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-[#1F1B18]">
+                              {person.name}, {person.age}
+                            </p>
+                            <p className="truncate text-[10px] text-[#6E655E]">
+                              {person.city || 'Member'}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ring-1 transition ${
+                            selected ? 'border-transparent text-white' : 'border-black/15 bg-[#FAF6F0]'
+                          }`}
+                          style={selected ? { backgroundColor: modeConfig.accentDeep } : undefined}
+                        >
+                          {selected && <Check className="h-3.5 w-3.5" />}
+                        </span>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+
+              <div className="shrink-0 border-t border-black/6 bg-white/85 px-5 py-3.5">
+                <button
+                  type="button"
+                  disabled={forwardTargets.length === 0}
+                  onClick={handleConfirmForward}
+                  className="flex w-full items-center justify-center gap-2 rounded-full py-3 text-xs font-extrabold shadow-md transition hover:opacity-95 disabled:opacity-40"
+                  style={{ backgroundColor: modeConfig.accentDeep, color: modeConfig.accentInk }}
+                >
+                  <Forward className="h-4 w-4" />
+                  {forwardTargets.length === 0
+                    ? 'Select at least 1 person'
+                    : `Forward to ${forwardTargets.length} ${
+                        forwardTargets.length === 1 ? 'person' : 'people'
+                      }`}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
