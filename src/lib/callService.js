@@ -8,11 +8,44 @@ export const isDailyConfigured = Boolean(
     (dailyDomain && !dailyDomain.includes('your-domain')),
 )
 
+export const isWebRTCSupported = Boolean(
+  typeof window !== 'undefined' &&
+    typeof RTCPeerConnection !== 'undefined' &&
+    isSupabaseConfigured,
+)
+
 /**
- * Returns a Daily.co room URL when configured.
- * Note: For production per-call rooms, mint rooms & meeting tokens from a
- * Supabase Edge Function using your private DAILY_API_KEY (never in frontend code).
+ * ICE servers configuration: free Google STUN servers by default,
+ * plus optional TURN credentials via environment variables if added later.
  */
+export function getIceServers() {
+  const servers = [
+    {
+      urls: [
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302',
+        'stun:stun2.l.google.com:19302',
+      ],
+    },
+  ]
+
+  const turnUrl = import.meta.env.VITE_TURN_URL?.trim()
+  const turnUsername = import.meta.env.VITE_TURN_USERNAME?.trim()
+  const turnCredential = import.meta.env.VITE_TURN_CREDENTIAL?.trim()
+  if (turnUrl && turnUsername && turnCredential) {
+    servers.push({
+      urls: turnUrl,
+      username: turnUsername,
+      credential: turnCredential,
+    })
+  }
+  return servers
+}
+
+export function makeCallRoomId(userA, userB) {
+  return [String(userA || ''), String(userB || '')].sort().join('--')
+}
+
 export function getDailyCallUrl({ peerId, type = 'video', userName = 'Guest' }) {
   const base = dailyRoomUrl || (dailyDomain ? `https://${dailyDomain}/conocer-${peerId}` : '')
   if (!base) return null
@@ -24,24 +57,32 @@ export function getDailyCallUrl({ peerId, type = 'video', userName = 'Guest' }) 
 }
 
 /**
- * Lightweight WebRTC signaling channel over Supabase Realtime Broadcast.
- * Lets two online peers exchange SDP offers/answers and ICE candidates
- * without exposing a dedicated signaling server.
+ * Creates a Supabase Realtime Broadcast signaling channel for a 1-on-1 call room.
+ * Resolves `ready` once subscribed so initial offers/answers are never dropped.
  */
 export function createWebRTCSignalingChannel(roomId, onSignal) {
-  if (!supabase || !isSupabaseConfigured) return null
+  if (!supabase || !isSupabaseConfigured || !roomId) return null
+
+  let resolveReady
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve
+  })
 
   const channel = supabase
     .channel(`call:${roomId}`, {
       config: { broadcast: { self: false } },
     })
     .on('broadcast', { event: 'signal' }, ({ payload }) => {
-      onSignal(payload)
+      onSignal?.(payload)
     })
-    .subscribe()
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') resolveReady(true)
+    })
 
   return {
-    sendSignal(payload) {
+    ready,
+    async sendSignal(payload) {
+      await Promise.race([ready, new Promise((r) => setTimeout(r, 2500))])
       return channel.send({
         type: 'broadcast',
         event: 'signal',
@@ -51,5 +92,58 @@ export function createWebRTCSignalingChannel(roomId, onSignal) {
     close() {
       supabase.removeChannel(channel)
     },
+  }
+}
+
+/**
+ * Subscribe to incoming call invites sent directly to `userId`.
+ */
+export function subscribeIncomingCalls(userId, onEvent) {
+  if (!supabase || !isSupabaseConfigured || !userId) return () => {}
+
+  const channel = supabase
+    .channel(`user-call:${userId}`, {
+      config: { broadcast: { self: false } },
+    })
+    .on('broadcast', { event: 'call-event' }, ({ payload }) => {
+      onEvent?.(payload)
+    })
+    .subscribe()
+
+  return () => {
+    supabase.removeChannel(channel)
+  }
+}
+
+/**
+ * Send a one-off ring / cancel / decline event to a specific user's personal channel.
+ */
+export async function sendUserCallEvent(targetUserId, payload) {
+  if (!supabase || !isSupabaseConfigured || !targetUserId) return false
+  const channel = supabase.channel(`user-call:${targetUserId}`, {
+    config: { broadcast: { self: false } },
+  })
+  try {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2500)
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
+    })
+    await channel.send({
+      type: 'broadcast',
+      event: 'call-event',
+      payload,
+    })
+    return true
+  } catch {
+    return false
+  } finally {
+    setTimeout(() => {
+      supabase.removeChannel(channel)
+    }, 800)
   }
 }

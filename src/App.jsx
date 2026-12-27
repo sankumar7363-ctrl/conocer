@@ -33,6 +33,7 @@ import ProfileView from './components/ProfileView'
 import SettingsView from './components/SettingsView'
 import AuthPage from './components/AuthPage'
 import CallModal from './components/CallModal'
+import IncomingCallModal from './components/IncomingCallModal'
 import ShareModal from './components/ShareModal'
 import LegalModal from './components/LegalModal'
 import LocationPromptModal from './components/LocationPromptModal'
@@ -40,6 +41,11 @@ import AvatarImage from './components/AvatarImage'
 import { shareLink } from './utils/shareApp'
 import { authService } from './lib/authService'
 import { dataService } from './lib/dataService'
+import {
+  makeCallRoomId,
+  sendUserCallEvent,
+  subscribeIncomingCalls,
+} from './lib/callService'
 import {
   haversineDistanceMeters,
   requestUserLocation,
@@ -102,7 +108,8 @@ export default function App() {
   const [activeMatchId, setActiveMatchId] = useState(null)
   const [selectedProfile, setSelectedProfile] = useState(null)
   const [matchModalProfile, setMatchModalProfile] = useState(null)
-  const [activeCall, setActiveCall] = useState(null) // { profile, type: 'audio' | 'video' }
+  const [activeCall, setActiveCall] = useState(null) // { profile, type, role, roomId, callId }
+  const [incomingCall, setIncomingCall] = useState(null)
   const [shareOpen, setShareOpen] = useState(false)
   const [legalModal, setLegalModal] = useState({ open: false, tab: 'privacy' })
   const [contacts, setContacts] = useState(saved?.contacts || [])
@@ -137,6 +144,7 @@ export default function App() {
     setSelectedProfile(null)
     setMatchModalProfile(null)
     setActiveCall(null)
+    setIncomingCall(null)
     setTab('discover')
     setQuickFilter('all')
     try {
@@ -712,17 +720,94 @@ export default function App() {
     [allProfiles, favorites, account?.userId, showToast],
   )
 
+  // Subscribe to incoming WebRTC voice & video calls
+  useEffect(() => {
+    if (!isLiveUser || !isAuthenticated || !account?.userId) return undefined
+    const unsub = subscribeIncomingCalls(account.userId, (payload) => {
+      if (!payload || !payload.callId) return
+      if (payload.kind === 'call-invite') {
+        if (activeCall) {
+          // Ignore while already in a call with someone else
+          if (activeCall.callId !== payload.callId) {
+            sendUserCallEvent(payload.fromId, {
+              kind: 'call-decline',
+              callId: payload.callId,
+              fromId: account.userId,
+            }).catch(() => {})
+          }
+          return
+        }
+        setIncomingCall((prev) => (prev?.callId === payload.callId ? prev : payload))
+      } else if (payload.kind === 'call-cancel') {
+        setIncomingCall((prev) => (prev?.callId === payload.callId ? null : prev))
+      } else if (payload.kind === 'call-decline') {
+        setActiveCall((prev) => {
+          if (prev?.callId === payload.callId) {
+            showToast(`${prev.profile?.name || 'Member'} declined the call`)
+            return null
+          }
+          return prev
+        })
+      }
+    })
+    return () => unsub()
+  }, [isLiveUser, isAuthenticated, account?.userId, activeCall, showToast])
+
   const handleStartCall = useCallback(
     (profile, type = 'video') => {
       ensureThread(profile)
       setSelectedProfile(null)
-      setActiveCall({ profile, type })
+      const roomId = account?.userId
+        ? makeCallRoomId(account.userId, profile.id)
+        : `local-${profile.id}`
+      setActiveCall({
+        profile,
+        type,
+        role: 'caller',
+        roomId,
+        callId: `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      })
     },
-    [ensureThread],
+    [ensureThread, account?.userId],
   )
 
+  const handleAcceptIncomingCall = useCallback(() => {
+    if (!incomingCall) return
+    const existing = allProfiles.find((p) => p.id === incomingCall.fromId)
+    const callerProfile = existing || {
+      id: incomingCall.fromId,
+      name: incomingCall.callerName || 'Member',
+      age: incomingCall.callerAge || '',
+      photos: incomingCall.callerPhoto ? [incomingCall.callerPhoto] : [''],
+      fallbackGradient: 'from-amber-400 via-orange-400 to-rose-400',
+      mode: 'date',
+    }
+    ensureThread(callerProfile)
+    setActiveCall({
+      profile: callerProfile,
+      type: incomingCall.type || 'video',
+      role: 'callee',
+      roomId: incomingCall.roomId || makeCallRoomId(account?.userId, incomingCall.fromId),
+      callId: incomingCall.callId,
+    })
+    setIncomingCall(null)
+  }, [incomingCall, allProfiles, ensureThread, account?.userId])
+
+  const handleDeclineIncomingCall = useCallback(() => {
+    if (!incomingCall) return
+    const roomId = incomingCall.roomId || makeCallRoomId(account?.userId, incomingCall.fromId)
+    sendUserCallEvent(incomingCall.fromId, {
+      kind: 'call-decline',
+      callId: incomingCall.callId,
+      fromId: account?.userId,
+      roomId,
+    }).catch(() => {})
+    setIncomingCall(null)
+    showToast('Call declined')
+  }, [incomingCall, account?.userId, showToast])
+
   const handleEndCall = useCallback(
-    (endedCall, durationSec, wasConnected) => {
+    (endedCall, durationSec, wasConnected, reason = 'ended') => {
       setActiveCall(null)
       if (!endedCall?.profile) return
       const mins = Math.floor(durationSec / 60)
@@ -732,10 +817,14 @@ export default function App() {
         endedCall.type === 'video'
           ? wasConnected
             ? `Video call · ${formatted}`
-            : 'Missed video call'
+            : reason === 'declined'
+              ? 'Video call declined'
+              : 'Missed video call'
           : wasConnected
             ? `Voice call · ${formatted}`
-            : 'Missed voice call'
+            : reason === 'declined'
+              ? 'Voice call declined'
+              : 'Missed voice call'
 
       setMatches((prev) =>
         prev.map((m) =>
@@ -1919,8 +2008,16 @@ export default function App() {
       <CallModal
         call={activeCall}
         user={user}
+        myUserId={account?.userId}
         modeConfig={modeConfig}
         onEndCall={handleEndCall}
+      />
+
+      <IncomingCallModal
+        incomingCall={incomingCall}
+        modeConfig={modeConfig}
+        onAccept={handleAcceptIncomingCall}
+        onDecline={handleDeclineIncomingCall}
       />
 
       <ShareModal
